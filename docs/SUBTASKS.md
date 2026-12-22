@@ -16,6 +16,7 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
 | `CAP` | Combat air patrol | An enemy aircraft within 12 km of the focus | That aircraft | 1.2–5 km |
 | `CAS` | Close air support | Enemy ground within 12 km of the focus, or within 12 km of one of our ground vehicles or ships | That contact | 1.2–5 km |
 | `DCA` | Defensive counter-air (air screen) | Where a shield is needed: the friendly airbase, ground vehicle or ship with the highest enemy pressure near it; otherwise the launch-capable airbase nearest the focus. A defend focus leads with a screen over that base | That asset | 6 km |
+| `SCOUT` | Scout a grid square | Whenever the focus has no intel fresh enough to attack on (see below) | The focus point | 1.5 km |
 
 - **Enemy classes** come from the unit's type first, then its own data: an aircraft is always `Air` (never air
   defence); a ground vehicle or building with `roleIdentity.antiAir >= 0.2` is surface air defence; other ground
@@ -33,6 +34,21 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
   strategic priority) and cut to at most three. A task's id (`strike:<focus>`, `sead:<unit>`, `cap:<unit>`,
   `cas:<unit>`, `dca:<base>`) is stable while the same target stays picked.
 
+## Intel: no blind attacks
+
+The commander knows how much it knows per map grid square. The glue builds one `GridIntelInput` per grid
+square from the faction's tracking database: the freshest contact age and the number of contacts there, using
+the game's own grid label (`GridLabels.GetGridPosition`, e.g. `Aa12`).
+
+- **Focus score:** each candidate is multiplied by an intel factor — 1 when the square was seen within 5
+  minutes (`FreshIntelSeconds`), sliding down to 0.5 by 30 minutes (`MaxIntelAgeSeconds`). A square with no
+  contact reads 0.5. So an objective the faction has eyes on outranks one it does not.
+- **Tasking:** if the focus has no intel fresh enough (no contact in the focus square or within the 12 km task
+  search radius seen in the last 30 minutes), the commander does **not** issue OCA/SEIZE/STRIKE/SEAD/CAP/CAS.
+  It issues a single `SCOUT` task on the focus's grid square instead (reason `no intel` or `stale intel`), plus
+  the defensive screen. A contact older than 30 minutes is never used as a target, even when some other
+  contact nearby is fresh.
+
 ## Where they show
 
 - **Map and minimap** (`FocusOverlay`): each subtask is a smaller ring in a lighter amber with a short label
@@ -41,7 +57,7 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
 - **Chat** (once per focus change, to that faction and spectators): the existing priority line, followed by
   `COMMAND (<faction>): tasks OCA Feldspar; SEAD enemy AD; CAS enemy ground`.
 - **Log**: `tasks=[…]` appended to the focus line, and a subtask change inside the same focus is logged too.
-- **Network**: protocol 5 carries the subtask list in each focus message (kind, code, label, position, radius,
+- **Network**: protocol 6 carries the subtask list in each focus message (kind, code, label, position, radius,
   unit id). A subtask change inside an unchanged focus bumps the revision and is resent, so remote maps update
   without a new focus.
 - **AI:** not yet — the AI bias in this slice still follows the focus area only; tasking individual flights by

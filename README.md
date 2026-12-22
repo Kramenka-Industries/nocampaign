@@ -41,7 +41,8 @@ commander that picks a priority focus for each faction and tells the players wha
   `OCA` an enemy airbase, `SEIZE` a neutral one, `STRIKE` other objectives, `SEAD` surface air
   defence around it (never aircraft), `CAP` enemy aircraft near it, `CAS` enemy ground near the
   focus or near our own troops, and a `DCA` air screen where it is needed (a threatened base, our
-  troops, or the launch base). Each is a smaller ring
+  troops, or the launch base). When the faction has no intel about the target area fresher than 30
+  minutes, it issues no attack: it tasks `SCOUT` on the target grid square instead. Each is a smaller ring
   and a short code label on the map, named in a second chat line, and logged. See
   [docs/SUBTASKS.md](docs/SUBTASKS.md).
 - **Players hear their own side.** Each focus change is announced in server chat as

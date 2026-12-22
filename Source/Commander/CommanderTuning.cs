@@ -43,6 +43,32 @@ namespace NoCampaign.Commander
         /// <summary>How far from the focus or our own troops an air-defence or ground contact can be tasked, in metres.</summary>
         public float SubtaskSearchRadius = 12000f;
 
+        /// <summary>Age at which intel counts as fully trusted, in seconds.</summary>
+        public float FreshIntelSeconds = 300f;
+
+        /// <summary>Age past which intel is worthless: no attack is tasked on it, a scout is sent instead (30 minutes).</summary>
+        public float MaxIntelAgeSeconds = 1800f;
+
+        /// <summary>Radius of a scout task on a grid square, in metres.</summary>
+        public float ScoutRadius = 1500f;
+
+        /// <summary>
+        /// How much to trust an area's intel in the focus score: 1 for fresh information, falling to
+        /// <see cref="IntelFloor"/> by <see cref="MaxIntelAgeSeconds"/>. Unknown intel reads the floor.
+        /// </summary>
+        public float IntelFloor = 0.5f;
+
+        /// <summary>Intel trust for a contact age in seconds; float.MaxValue (nothing known) gives the floor.</summary>
+        public float IntelFactor(float ageSeconds)
+        {
+            if (ageSeconds <= FreshIntelSeconds) return 1f;
+            if (ageSeconds >= MaxIntelAgeSeconds || float.IsNaN(ageSeconds)) return IntelFloor;
+            float span = MaxIntelAgeSeconds - FreshIntelSeconds;
+            if (span <= 0f) return IntelFloor;
+            float t = (ageSeconds - FreshIntelSeconds) / span;
+            return 1f - (1f - IntelFloor) * t;
+        }
+
         /// <summary>Value of an objective of the given type; 0 or below excludes it from the focus.</summary>
         public float ObjectiveWeight(int objectiveType)
         {

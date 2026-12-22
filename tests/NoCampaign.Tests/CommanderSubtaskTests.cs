@@ -24,6 +24,11 @@ namespace NoCampaign.Tests
             ADefendedBaseIsTaskedAsDcaFirst();
             NoFocusMeansNoSubtasks();
             SubtasksAreDeterministic();
+            NoIntelMeansScoutNotAttack();
+            StaleIntelMeansScoutNotAttack();
+            FreshIntelAllowsTheAttack();
+            AStaleContactIsNotATarget();
+            AContactNearTheFocusCountsAsIntel();
         }
 
         private static void AnObjectiveFocusAlwaysHasAStrike()
@@ -247,6 +252,92 @@ namespace NoCampaign.Tests
             }
         }
 
+        private static void NoIntelMeansScoutNotAttack()
+        {
+            ObjectiveInput objective = Objective("feldspar", 0f);
+            CommanderInputs inputs = Base(objective);
+            inputs.Intel.Clear();
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask scout = Find(focus, SubtaskKind.Scout);
+            Program.Check(scout != null, "no intel sends a scout");
+            Program.Equal("SCOUT", scout.Code, "scout code");
+            Program.Equal("S1", scout.Label, "scout names the grid square");
+            Program.Equal("no intel", scout.Reason, "scout reason is missing intel");
+            Program.Check(Find(focus, SubtaskKind.Strike) == null, "no blind strike without intel");
+            Program.Check(Find(focus, SubtaskKind.Oca) == null, "no blind OCA without intel");
+            Program.Check(Find(focus, SubtaskKind.Sead) == null, "no blind SEAD without intel");
+        }
+
+        private static void StaleIntelMeansScoutNotAttack()
+        {
+            ObjectiveInput objective = Objective("feldspar", 0f);
+            CommanderInputs inputs = Base(objective);
+            inputs.Intel.Clear();
+            inputs.Intel.Add(new GridIntelInput { Square = objective.Square, AgeSeconds = 2400f, Contacts = 2 });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 71, Position = new MapPos(500f, 0f), StrategicPriority = 1f,
+                Class = EnemyClass.AirDefence, AgeSeconds = 2400f,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask scout = Find(focus, SubtaskKind.Scout);
+            Program.Check(scout != null, "stale intel sends a scout");
+            Program.Equal("stale intel", scout.Reason, "scout reason is staleness");
+            Program.Check(Find(focus, SubtaskKind.Strike) == null, "no strike on 40 minute old intel");
+            Program.Check(Find(focus, SubtaskKind.Sead) == null, "no SEAD on a stale contact");
+        }
+
+        private static void FreshIntelAllowsTheAttack()
+        {
+            ObjectiveInput objective = Objective("feldspar", 0f);
+            CommanderInputs inputs = Base(objective);
+            inputs.Intel.Clear();
+            inputs.Intel.Add(new GridIntelInput { Square = objective.Square, AgeSeconds = 60f, Contacts = 1 });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Check(Find(focus, SubtaskKind.Scout) == null, "fresh intel needs no scout");
+            Program.Check(Find(focus, SubtaskKind.Strike) != null, "fresh intel allows the strike");
+        }
+
+        private static void AStaleContactIsNotATarget()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 81, Position = new MapPos(1000f, 0f), StrategicPriority = 1f,
+                Class = EnemyClass.AirDefence, AgeSeconds = 10f,
+            });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 82, Position = new MapPos(1200f, 0f), StrategicPriority = 5f,
+                Class = EnemyClass.AirDefence, AgeSeconds = 2400f,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask sead = Find(focus, SubtaskKind.Sead);
+            Program.Check(sead != null, "a fresh contact is tasked");
+            Program.Equal(81u, sead.UnitId, "the fresh contact is picked over the stale one");
+        }
+
+        private static void AContactNearTheFocusCountsAsIntel()
+        {
+            ObjectiveInput objective = Objective("feldspar", 0f);
+            CommanderInputs inputs = Base(objective);
+            // The square itself has no recorded intel, but a contact 2 km away was seen a minute ago.
+            inputs.Intel.Clear();
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 91, Position = new MapPos(2000f, 0f), StrategicPriority = 1f,
+                Class = EnemyClass.AirDefence, AgeSeconds = 60f,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Check(Find(focus, SubtaskKind.Scout) == null, "a fresh contact near the focus is enough intel");
+            Program.Check(Find(focus, SubtaskKind.Sead) != null, "and it is tasked");
+        }
+
         private static Focus FocusFor(ObjectiveInput objective)
         {
             CommanderInputs inputs = Base(objective);
@@ -261,6 +352,7 @@ namespace NoCampaign.Tests
             // The launch base sits far off so an objective focus is the one under test, not a defence of the base.
             inputs.Airbases.Add(new OwnAssetInput { Name = "Base", Position = new MapPos(0f, -50000f), CanLaunch = true });
             inputs.Objectives.Add(objective);
+            inputs.Intel.Add(new GridIntelInput { Square = objective.Square, AgeSeconds = 5f, Contacts = 1 });
             return inputs;
         }
 
@@ -274,6 +366,7 @@ namespace NoCampaign.Tests
             objective.Radius = radius;
             objective.HasPosition = true;
             objective.FactionMatches = true;
+            objective.Square = "S1";
             return objective;
         }
 

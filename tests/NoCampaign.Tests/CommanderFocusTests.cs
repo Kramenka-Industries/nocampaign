@@ -43,7 +43,7 @@ namespace NoCampaign.Tests
             Program.Check(decision.Changed, "first focus changed");
             Program.Equal(500f, decision.Focus.Radius, "radius follows the objective");
             Program.Equal("alpha", decision.Focus.Label, "label");
-            Program.Check(decision.Focus.Factors.Count == 4, "factor breakdown kept");
+            Program.Check(decision.Focus.Factors.Count == 5, "factor breakdown kept");
         }
 
         private static void SameInputsGiveTheSameAnswer()

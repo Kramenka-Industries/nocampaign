@@ -16,6 +16,7 @@
     <Compile Include="..\..\Source\Commander\CommanderText.cs" Link="Commander\CommanderText.cs" />
     <Compile Include="..\..\Source\Commander\CommanderFocusModel.cs" Link="Commander\CommanderFocusModel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderSubtaskModel.cs" Link="Commander\CommanderSubtaskModel.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderIntel.cs" Link="Commander\CommanderIntel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderFocusState.cs" Link="Commander\CommanderFocusState.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="CommanderFocusTests.cs" />

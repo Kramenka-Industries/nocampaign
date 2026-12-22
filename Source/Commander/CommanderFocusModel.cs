@@ -103,6 +103,7 @@ namespace NoCampaign.Commander
             candidate.Label = CommanderText.Clamp(objective.Label, MaxLabel);
             candidate.Position = objective.Position;
             candidate.Radius = radius;
+            candidate.Square = objective.Square ?? string.Empty;
             candidate.Value = value;
             Score(candidate, inputs, tuning);
             return candidate;
@@ -127,6 +128,7 @@ namespace NoCampaign.Commander
             candidate.Label = CommanderText.Clamp(asset.Name, MaxLabel);
             candidate.Position = asset.Position;
             candidate.Radius = tuning.DefaultRadius;
+            candidate.Square = asset.Square ?? string.Empty;
             candidate.Value = pressure < 2f ? pressure : 2f;
             Score(candidate, inputs, tuning);
             return candidate;
@@ -163,10 +165,16 @@ namespace NoCampaign.Commander
                 ? 0.5f
                 : 1f / (1f + nearest / tuning.DistanceFalloff);
 
+            // Intel about the square: fresh information is trusted, missing or old information is not.
+            float intelAge = CommanderIntel.Age(inputs, candidate.Square);
+            float intel = tuning.IntelFactor(intelAge);
+
             candidate.Urgency = urgency;
             candidate.Feasibility = feasibility;
             candidate.DistanceDecay = decay;
-            candidate.Score = candidate.Value * urgency * feasibility * decay;
+            candidate.Intel = intel;
+            candidate.IntelAgeSeconds = intelAge;
+            candidate.Score = candidate.Value * urgency * feasibility * decay * intel;
         }
 
         private static float Pressure(MapPos at, List<EnemyContactInput> enemies, float alertRadius)
@@ -201,10 +209,13 @@ namespace NoCampaign.Commander
             focus.Radius = candidate.Radius;
             focus.UnitId = candidate.UnitId;
             focus.Score = candidate.Score;
+            focus.Square = candidate.Square ?? string.Empty;
+            focus.IntelAgeSeconds = candidate.IntelAgeSeconds;
             focus.Factors.Add(new FactorRow("value", candidate.Value));
             focus.Factors.Add(new FactorRow("urgency", candidate.Urgency));
             focus.Factors.Add(new FactorRow("feasibility", candidate.Feasibility));
             focus.Factors.Add(new FactorRow("distance", candidate.DistanceDecay));
+            focus.Factors.Add(new FactorRow("intel", candidate.Intel));
             return focus;
         }
 

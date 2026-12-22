@@ -401,3 +401,32 @@ place needing cover was one of our own convoys or a base further away.
 defended objective still shows the strike, and the screen ring can now appear over a convoy or a threatened
 base away from the focus. Ownership is read at evaluation time (5 s), so capturing a base changes the task as
 soon as `CurrentHQ` syncs.
+
+---
+
+## D-018 Intel per grid square: scout before you strike
+
+**Date:** 2026-12-22
+
+**Context.** The commander ordered a capture of the enemy main base on no current information about what sat
+there: the focus model scored objectives by value, pressure, feasibility and distance only, and the subtask
+model tasked attacks whether or not the faction had actually seen anything in the target area. The game keeps
+a per-faction tracking database (`FactionHQ.trackingDatabase`) with a last-spotted time per contact, and the
+map's grid labels (`GridLabels.GetGridPosition`) name 1 km squares; neither was used.
+
+**Decision.**
+- The glue summarises the tracking database into one `GridIntelInput` per grid square (freshest contact age,
+  contact count) and gives every objective and airbase its grid square label. Contacts carry their own age.
+- The focus score gains an `intel` factor: 1 for intel fresher than 5 minutes, sliding to a floor of 0.5 at 30
+  minutes; a square with no contact reads the floor. The factor is logged with the other factors, and the
+  focus's own intel age is logged (`intel=12s` / `intel=none`).
+- Before tasking, the subtask model asks whether there is intel fresh within 30 minutes in the focus square or
+  within the 12 km search radius. If not, it tasks one `SCOUT` on the focus's grid square (reason `no intel`
+  or `stale intel`), keeps only the defensive screen, and issues no attack task. Contacts older than 30
+  minutes are never picked as a SEAD/CAP/CAS target.
+- Protocol bumps to 6 for the new `SCOUT` kind.
+
+**Consequences.** An unscouted objective shows `SCOUT Aa12` instead of a strike; once a contact is seen in or
+near the area, the normal tasks appear. Thresholds (`FreshIntelSeconds` 300, `MaxIntelAgeSeconds` 1800,
+`ScoutRadius` 1500, `IntelFloor` 0.5) are tuning defaults, not config keys yet. The scout itself is stated
+intent only in this slice: no AI flight is yet told to go and look (slice 2).

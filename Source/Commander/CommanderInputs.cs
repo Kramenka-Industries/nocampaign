@@ -50,6 +50,9 @@ namespace NoCampaign.Commander
 
         /// <summary>For a capture-airbase objective: who owns the airbase at <see cref="Position"/>.</summary>
         public AirbaseOwnership CaptureTargetOwner;
+
+        /// <summary>The map grid square the objective sits in (the game's grid label), empty when unknown.</summary>
+        public string Square = string.Empty;
     }
 
     /// <summary>What an enemy contact is, as far as the commander cares for tasking.</summary>
@@ -77,6 +80,25 @@ namespace NoCampaign.Commander
         public MapPos Position;
         public float StrategicPriority;
         public EnemyClass Class;
+
+        /// <summary>Seconds since the contact was last seen; 0 means just seen.</summary>
+        public float AgeSeconds;
+    }
+
+    /// <summary>
+    /// How much the faction knows about one map grid square: the newest contact age and how many contacts the
+    /// square holds. The glue builds these from the faction's tracking database, per grid square.
+    /// </summary>
+    public sealed class GridIntelInput
+    {
+        /// <summary>The game's grid square label, e.g. "Aa12".</summary>
+        public string Square = string.Empty;
+
+        /// <summary>Age in seconds of the freshest contact seen in the square; float.MaxValue when none.</summary>
+        public float AgeSeconds = float.MaxValue;
+
+        /// <summary>Enemy contacts the faction holds in this square (any age).</summary>
+        public int Contacts;
     }
 
     /// <summary>One of our own airbases.</summary>
@@ -85,6 +107,9 @@ namespace NoCampaign.Commander
         public string Name = string.Empty;
         public MapPos Position;
         public bool CanLaunch;
+
+        /// <summary>The map grid square the airbase sits in, empty when unknown.</summary>
+        public string Square = string.Empty;
     }
 
     /// <summary>One of our own units that needs cover: a ground vehicle or a ship.</summary>
@@ -103,6 +128,9 @@ namespace NoCampaign.Commander
         public List<EnemyContactInput> Enemies = new List<EnemyContactInput>();
         public List<OwnAssetInput> Airbases = new List<OwnAssetInput>();
         public List<OwnUnitInput> OwnForces = new List<OwnUnitInput>();
+
+        /// <summary>Per grid square intel summaries; a square not listed has no intel at all.</summary>
+        public List<GridIntelInput> Intel = new List<GridIntelInput>();
 
         /// <summary>AI aircraft slots the faction has free right now.</summary>
         public int FreeAiSlots;

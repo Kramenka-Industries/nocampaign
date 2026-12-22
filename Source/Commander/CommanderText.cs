@@ -33,5 +33,11 @@ namespace NoCampaign.Commander
         {
             return !float.IsNaN(value) && !float.IsInfinity(value);
         }
+
+        /// <summary>True for the "nothing known" sentinel these models use for an absent age.</summary>
+        public static bool IsMax(float value)
+        {
+            return float.IsPositiveInfinity(value) || value >= float.MaxValue;
+        }
     }
 }

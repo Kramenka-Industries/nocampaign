@@ -29,6 +29,7 @@ namespace NoCampaign.Commander
         private static readonly List<EnemyContactInput> enemies = new List<EnemyContactInput>();
         private static readonly List<OwnAssetInput> airbases = new List<OwnAssetInput>();
         private static readonly List<OwnUnitInput> ownForces = new List<OwnUnitInput>();
+        private static readonly Dictionary<string, GridIntelInput> intelBySquare = new Dictionary<string, GridIntelInput>();
         private static readonly List<MissionPosition.PositionResult> positions = new List<MissionPosition.PositionResult>();
 
         /// <summary>A client's copy of each faction's focus, keyed by faction name. Unused on the server.</summary>
@@ -319,7 +320,7 @@ namespace NoCampaign.Commander
                 state = StateFor(hq);
                 Debug.Log("[NoCampaign] Commander " + hq.faction.factionName + ": priority " + focus.Label +
                     " (" + focus.Kind + ", score " + focus.Score.ToString("0.000") + ", " + focus.Reason + ")" +
-                    Factors(focus) + Subtasks(focus));
+                    Factors(focus) + " intel=" + IntelText(focus) + Subtasks(focus));
 
                 if (chatLine && Config.AnnounceInChat.Value)
                 {
@@ -331,6 +332,12 @@ namespace NoCampaign.Commander
             {
                 CommanderNet.SendToHq(hq, state);
             }
+        }
+
+        private static string IntelText(Focus focus)
+        {
+            if (CommanderText.IsMax(focus.IntelAgeSeconds)) return "none";
+            return ((int)focus.IntelAgeSeconds) + "s";
         }
 
         private static string Subtasks(Focus focus)
@@ -467,7 +474,7 @@ namespace NoCampaign.Commander
 
             GatherAirbases(hq, inputs);
             GatherOwnForces(hq, inputs);
-            GatherEnemies(hq, inputs);
+            GatherEnemies(hq, inputs, inputs.Now);
             GatherObjectives(hq, inputs);
             return inputs;
         }
@@ -514,6 +521,7 @@ namespace NoCampaign.Commander
                 input.HasPosition = true;
                 input.FactionMatches = objective.FactionHQ == null || objective.FactionHQ == hq;
                 input.CaptureTargetOwner = CaptureTargetOwnerAt(objective, position, hq, AirbaseOwnership.Unknown);
+                input.Square = SquareName(new GlobalPosition(result.Position.x, 0f, result.Position.z));
                 byObjective.Add(id, input);
                 inputs.Objectives.Add(input);
             }
@@ -582,8 +590,9 @@ namespace NoCampaign.Commander
             return nearest;
         }
 
-        private static void GatherEnemies(FactionHQ hq, CommanderInputs inputs)
+        private static void GatherEnemies(FactionHQ hq, CommanderInputs inputs, float now)
         {
+            intelBySquare.Clear();
             if (hq.trackingDatabase == null) return;
             foreach (KeyValuePair<PersistentID, TrackingInfo> pair in hq.trackingDatabase)
             {
@@ -595,12 +604,58 @@ namespace NoCampaign.Commander
                 if (unit.NetworkHQ == null || unit.NetworkHQ == hq) continue;
 
                 GlobalPosition position = info.GetPosition();
+                float age = now - info.lastSpottedTime;
+                if (age < 0f) age = 0f;
+
                 var contact = new EnemyContactInput();
                 contact.UnitId = pair.Key.Id;
                 contact.Position = new MapPos(position.x, position.z);
                 contact.StrategicPriority = info.GetStrategicPriority();
                 contact.Class = Classify(unit);
+                contact.AgeSeconds = age;
                 inputs.Enemies.Add(contact);
+
+                // Per grid square: how much is known there and how fresh it is.
+                string square = SquareName(position);
+                if (square.Length == 0) continue;
+                GridIntelInput entry;
+                if (!intelBySquare.TryGetValue(square, out entry))
+                {
+                    entry = new GridIntelInput();
+                    entry.Square = square;
+                    entry.AgeSeconds = age;
+                    entry.Contacts = 1;
+                    intelBySquare.Add(square, entry);
+                }
+                else
+                {
+                    entry.Contacts++;
+                    if (age < entry.AgeSeconds) entry.AgeSeconds = age;
+                }
+            }
+
+            foreach (KeyValuePair<string, GridIntelInput> pair in intelBySquare)
+            {
+                inputs.Intel.Add(pair.Value);
+            }
+        }
+
+        /// <summary>
+        /// The game's own grid square label for a position (e.g. "Aa12"), the same one the map grid readout
+        /// shows. Empty when the map or its grid labels are not available.
+        /// </summary>
+        private static string SquareName(GlobalPosition position)
+        {
+            try
+            {
+                DynamicMap map = SceneSingleton<DynamicMap>.i;
+                if (map == null || map.gridLabels == null) return string.Empty;
+                string name = map.gridLabels.GetGridPosition(position);
+                return name ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                return string.Empty;
             }
         }
 
@@ -666,6 +721,7 @@ namespace NoCampaign.Commander
                     : airbase.SavedAirbase.DisplayName;
                 asset.Position = new MapPos(center.x, center.z);
                 asset.CanLaunch = !airbase.disabled;
+                asset.Square = SquareName(center);
                 inputs.Airbases.Add(asset);
             }
         }

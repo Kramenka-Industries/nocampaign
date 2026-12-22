@@ -37,6 +37,9 @@ namespace NoCampaign.Commander
 
         /// <summary>Seize a neutral airbase: airfield seizure, not a strike or OCA task.</summary>
         Seize = 6,
+
+        /// <summary>Scout a grid square: go and look, because the intel there is missing or too old to attack on.</summary>
+        Scout = 7,
     }
 
     /// <summary>One of the (at most three) tasks the commander sets to reach the focus.</summary>
@@ -47,7 +50,7 @@ namespace NoCampaign.Commander
 
         public SubtaskKind Kind;
 
-        /// <summary>Short code shown on the map: OCA, STRIKE, SEAD, CAS, DCA, CAP, SEIZE.</summary>
+        /// <summary>Short code shown on the map: OCA, STRIKE, SEAD, CAS, DCA, CAP, SEIZE, SCOUT.</summary>
         public string Code = string.Empty;
 
         /// <summary>What or where, short: "enemy AD", "armour", or an airbase's name.</summary>
@@ -106,10 +109,14 @@ namespace NoCampaign.Commander
         public float Radius;
         public uint UnitId;
 
+        public string Square = string.Empty;
+
         public float Value;
         public float Urgency;
         public float Feasibility;
         public float DistanceDecay;
+        public float Intel;
+        public float IntelAgeSeconds;
         public float Score;
     }
 
@@ -124,6 +131,13 @@ namespace NoCampaign.Commander
         public float Radius;
         public uint UnitId;
         public float Score;
+
+        /// <summary>The grid square the focus sits in, empty when unknown.</summary>
+        public string Square = string.Empty;
+
+        /// <summary>Age in seconds of the freshest contact known in that square, float.MaxValue when none.</summary>
+        public float IntelAgeSeconds = float.MaxValue;
+
         public List<FactorRow> Factors = new List<FactorRow>();
 
         /// <summary>The tasks set to reach this focus, most important first, at most three.</summary>

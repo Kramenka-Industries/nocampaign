@@ -76,6 +76,15 @@ namespace NoCampaign.Tests
             seizeState.Subtasks.Add(seize);
             Program.Check(CommanderFocusState.TryValidate(seizeState, out error), "SEIZE subtask is valid: " + error);
 
+            CommanderFocusState scoutState = Good();
+            var scout = new CommanderSubtaskState();
+            scout.Kind = SubtaskKind.Scout;
+            scout.Code = "SCOUT";
+            scout.Label = "Aa12";
+            scout.Radius = 1500f;
+            scoutState.Subtasks.Add(scout);
+            Program.Check(CommanderFocusState.TryValidate(scoutState, out error), "SCOUT subtask is valid: " + error);
+
             CommanderFocusState badSubtask = Good();
             var broken = new CommanderSubtaskState();
             broken.Kind = (SubtaskKind)42;

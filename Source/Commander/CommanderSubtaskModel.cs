@@ -24,7 +24,14 @@ namespace NoCampaign.Commander
             if (tuning == null) tuning = new CommanderTuning();
 
             var tasks = new List<Subtask>();
-            if (focus.Kind == FocusKind.Defend)
+            if (!EnoughIntel(focus, inputs, tuning))
+            {
+                // No trustworthy picture of the target: do not attack blindly. Send a scout to the grid square,
+                // and keep only the defensive screen (a screen needs no intel to be sensible).
+                AddScout(tasks, focus, tuning);
+                AddScreen(tasks, focus, inputs, tuning, 0.5f, "cover the base", "cover the troops");
+            }
+            else if (focus.Kind == FocusKind.Defend)
             {
                 BuildDefend(tasks, focus, inputs, tuning);
             }
@@ -45,7 +52,7 @@ namespace NoCampaign.Commander
         {
             AddPrimaryTask(tasks, focus, inputs, tuning);
 
-            EnemyContactInput defence = BestContact(inputs.Enemies, EnemyClass.AirDefence, focus.Position, tuning.SubtaskSearchRadius);
+            EnemyContactInput defence = BestContact(inputs.Enemies, EnemyClass.AirDefence, focus.Position, tuning.SubtaskSearchRadius, tuning);
             if (defence != null)
             {
                 Subtask sead = New(SubtaskKind.Sead, "SEAD", "enemy AD", "destroy air defence",
@@ -55,7 +62,7 @@ namespace NoCampaign.Commander
                 tasks.Add(sead);
             }
 
-            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius);
+            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius, tuning);
             if (air != null)
             {
                 Subtask cap = New(SubtaskKind.Cap, "CAP", "enemy air", "intercept enemy air",
@@ -65,7 +72,7 @@ namespace NoCampaign.Commander
                 tasks.Add(cap);
             }
 
-            EnemyContactInput ground = BestGroundContact(inputs, focus.Position, tuning.SubtaskSearchRadius);
+            EnemyContactInput ground = BestGroundContact(inputs, focus.Position, tuning.SubtaskSearchRadius, tuning);
             if (ground != null)
             {
                 Subtask cas = New(SubtaskKind.Cas, "CAS", "enemy ground", "hit ground forces",
@@ -76,6 +83,42 @@ namespace NoCampaign.Commander
             }
 
             AddScreen(tasks, focus, inputs, tuning, 0.45f, "cover the base", "cover the troops");
+        }
+
+        /// <summary>
+        /// True when there is intel fresh enough to attack on: the focus's own grid square, or any contact within
+        /// the task search radius of the focus point. Nothing fresh either way means go and look first.
+        /// </summary>
+        private static bool EnoughIntel(Focus focus, CommanderInputs inputs, CommanderTuning tuning)
+        {
+            if (float.IsNaN(focus.IntelAgeSeconds)) return false;
+            float age = focus.IntelAgeSeconds;
+            if (age <= tuning.MaxIntelAgeSeconds) return true;
+
+            if (inputs.Enemies != null)
+            {
+                for (int i = 0; i < inputs.Enemies.Count; i++)
+                {
+                    EnemyContactInput enemy = inputs.Enemies[i];
+                    if (enemy == null) continue;
+                    if (MapPos.Distance(enemy.Position, focus.Position) > tuning.SubtaskSearchRadius) continue;
+                    if (enemy.AgeSeconds <= tuning.MaxIntelAgeSeconds) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Send a scout to the focus's grid square, since the picture there is missing or too old.</summary>
+        private static void AddScout(List<Subtask> tasks, Focus focus, CommanderTuning tuning)
+        {
+            bool neverSeen = CommanderText.IsMax(focus.IntelAgeSeconds);
+            string square = string.IsNullOrEmpty(focus.Square) ? focus.Label : focus.Square;
+            Subtask scout = New(SubtaskKind.Scout, "SCOUT", square, neverSeen ? "no intel" : "stale intel",
+                focus.Position, tuning.ScoutRadius, 0u);
+            scout.Id = "scout:" + focus.Id;
+            scout.Score = 0.85f;
+            tasks.Add(scout);
         }
 
         /// <summary>
@@ -207,7 +250,7 @@ namespace NoCampaign.Commander
             dca.Score = 0.95f;
             tasks.Add(dca);
 
-            EnemyContactInput defence = BestContact(inputs.Enemies, EnemyClass.AirDefence, focus.Position, tuning.SubtaskSearchRadius);
+            EnemyContactInput defence = BestContact(inputs.Enemies, EnemyClass.AirDefence, focus.Position, tuning.SubtaskSearchRadius, tuning);
             if (defence != null)
             {
                 Subtask sead = New(SubtaskKind.Sead, "SEAD", "enemy AD", "destroy air defence",
@@ -217,7 +260,7 @@ namespace NoCampaign.Commander
                 tasks.Add(sead);
             }
 
-            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius);
+            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius, tuning);
             if (air != null)
             {
                 Subtask cap = New(SubtaskKind.Cap, "CAP", "enemy air", "intercept enemy air",
@@ -227,7 +270,7 @@ namespace NoCampaign.Commander
                 tasks.Add(cap);
             }
 
-            EnemyContactInput ground = BestGroundContact(inputs, focus.Position, tuning.SubtaskSearchRadius);
+            EnemyContactInput ground = BestGroundContact(inputs, focus.Position, tuning.SubtaskSearchRadius, tuning);
             if (ground != null)
             {
                 Subtask cas = New(SubtaskKind.Cas, "CAS", "enemy ground", "hit ground forces",
@@ -247,9 +290,9 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>The best ground target: closest to the focus, or close to one of our own ground units or ships.</summary>
-        private static EnemyContactInput BestGroundContact(CommanderInputs inputs, MapPos focus, float radius)
+        private static EnemyContactInput BestGroundContact(CommanderInputs inputs, MapPos focus, float radius, CommanderTuning tuning)
         {
-            EnemyContactInput ground = BestContact(inputs.Enemies, EnemyClass.Ground, focus, radius);
+            EnemyContactInput ground = BestContact(inputs.Enemies, EnemyClass.Ground, focus, radius, tuning);
             if (ground != null) return ground;
 
             // No ground enemy near the focus: look for one near our own troops instead, and support them.
@@ -259,6 +302,7 @@ namespace NoCampaign.Commander
             {
                 EnemyContactInput enemy = inputs.Enemies[i];
                 if (enemy == null || enemy.Class != EnemyClass.Ground) continue;
+                if (enemy.AgeSeconds > tuning.MaxIntelAgeSeconds) continue;
                 float own = NearestOwnDistance(inputs.OwnForces, enemy.Position);
                 if (own > radius) continue;
                 float score = enemy.StrategicPriority + 1f - own / radius;
@@ -286,7 +330,7 @@ namespace NoCampaign.Commander
             return nearest;
         }
 
-        private static EnemyContactInput BestContact(List<EnemyContactInput> enemies, EnemyClass wanted, MapPos centre, float radius)
+        private static EnemyContactInput BestContact(List<EnemyContactInput> enemies, EnemyClass wanted, MapPos centre, float radius, CommanderTuning tuning)
         {
             EnemyContactInput best = null;
             float bestScore = float.MinValue;
@@ -294,6 +338,8 @@ namespace NoCampaign.Commander
             {
                 EnemyContactInput enemy = enemies[i];
                 if (enemy == null || enemy.Class != wanted) continue;
+                // A contact too old to trust is not a target: no blind attacks.
+                if (enemy.AgeSeconds > tuning.MaxIntelAgeSeconds) continue;
                 float distance = MapPos.Distance(enemy.Position, centre);
                 if (distance > radius) continue;
                 float score = enemy.StrategicPriority + 1f - distance / radius;
