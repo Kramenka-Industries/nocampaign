@@ -57,12 +57,8 @@ namespace NoCampaign
     {
         private static GameObject saveButtonObject;
         private static Button saveButton;
-        private static MissionPicker deletePicker;
-        private static Button deleteSaveButton;
-        private static GameObject deleteSaveButtonObject;
         private static GameObject deleteConfirmRoot;
-        private static MissionKey pickedKey;
-        private static bool hasPickedKey;
+        private static MissionPicker deleteDialogPicker;
 
         /// <summary>Add the "Load Savegame" tab to a mission picker tab bar.</summary>
         public static void AddSaveGameTab(MissionSelectGroupButtons groupButtons)
@@ -120,41 +116,41 @@ namespace NoCampaign
         public static void AddDeleteButton(MissionPicker picker)
         {
             if (picker == null) return;
-            deletePicker = picker;
-            if (deleteSaveButton != null && deleteSaveButtonObject != null)
-            {
-                UpdateDeleteButtonState();
-                return;
-            }
-
-            deleteSaveButton = null;
-            deleteSaveButtonObject = null;
-            deleteConfirmRoot = null;
             try
             {
                 Button template = Traverse.Create(picker).Field("openUserFolder").GetValue<Button>();
+                if (template == null) template = Traverse.Create(picker).Field("confirmButton").GetValue<Button>();
+                if (template == null) template = Traverse.Create(picker).Field("closeFailed").GetValue<Button>();
                 if (template == null)
                 {
                     Debug.LogWarning("[NoCampaign] Mission picker button template was not found; Delete Savegame button was not added.");
                     return;
                 }
 
-                deleteSaveButtonObject = UnityEngine.Object.Instantiate(template.gameObject, template.transform.parent);
-                deleteSaveButtonObject.name = "DeleteSavegameButton";
-                deleteSaveButtonObject.transform.SetSiblingIndex(template.transform.GetSiblingIndex() + 1);
-                OffsetIfNoLayout(deleteSaveButtonObject.transform, template.transform, horizontal: true);
+                Transform parent = template.transform.parent ?? picker.transform;
+                if (parent.Find("DeleteSavegameButton") != null) return;
+
+                GameObject buttonObject = UnityEngine.Object.Instantiate(template.gameObject, parent);
+                buttonObject.name = "DeleteSavegameButton";
+                buttonObject.SetActive(true);
+                buttonObject.transform.SetSiblingIndex(template.transform.GetSiblingIndex() + 1);
+                PlaceDeleteButton(buttonObject.transform, template.transform);
 
                 JamesFrowen.ScriptableVariables.UI.ButtonController controller =
-                    deleteSaveButtonObject.GetComponent<JamesFrowen.ScriptableVariables.UI.ButtonController>();
+                    buttonObject.GetComponent<JamesFrowen.ScriptableVariables.UI.ButtonController>();
                 if (controller != null) UnityEngine.Object.Destroy(controller);
 
-                deleteSaveButton = deleteSaveButtonObject.GetComponent<Button>();
-                if (deleteSaveButton == null) deleteSaveButton = deleteSaveButtonObject.AddComponent<Button>();
-                deleteSaveButton.onClick.RemoveAllListeners();
-                deleteSaveButton.onClick.AddListener(OnDeleteClicked);
+                Button button = buttonObject.GetComponent<Button>();
+                if (button == null) button = buttonObject.AddComponent<Button>();
+                button.onClick.RemoveAllListeners();
+                button.interactable = false;
+                if (button.targetGraphic != null) button.targetGraphic.raycastTarget = true;
+                SetLabel(buttonObject, "DELETE SAVEGAME");
 
-                SetLabel(deleteSaveButtonObject, "DELETE SAVEGAME");
-                UpdateDeleteButtonState();
+                SaveGameDeleteButton behavior = buttonObject.GetComponent<SaveGameDeleteButton>();
+                if (behavior == null) behavior = buttonObject.AddComponent<SaveGameDeleteButton>();
+                behavior.Initialize(picker, button);
+                Debug.Log("[NoCampaign] Delete Savegame button added to mission picker.");
             }
             catch (Exception exception)
             {
@@ -162,39 +158,41 @@ namespace NoCampaign
             }
         }
 
-        /// <summary>Record the selected mission and refresh Delete Savegame availability.</summary>
-        public static void OnPickerSelect(MissionKey key)
+        /// <summary>Whether a selected mission key points at a deletable savegame.</summary>
+        public static bool IsDeletableKey(MissionKey key)
         {
-            pickedKey = key;
-            hasPickedKey = key.IsValid();
-            UpdateDeleteButtonState();
+            if (!key.IsValid()) return false;
+            MissionGroup group = key.Group;
+            bool userGroup = group == MissionGroup.User
+                || group == SaveGameMissionGroup.Instance
+                || (group != null && group.Name == SaveGameMissionGroup.GroupName);
+            if (!userGroup) return false;
+            return SaveGameStore.HasSaveState(key.Name);
         }
 
-        private static void UpdateDeleteButtonState()
+        /// <summary>Show the confirmation dialog for deleting a savegame.</summary>
+        public static void ShowDeleteConfirmDialog(MissionPicker picker, MissionKey key)
         {
-            if (deleteSaveButton == null) return;
-            bool isUserMission = hasPickedKey && (pickedKey.Group == MissionGroup.User || pickedKey.Group == SaveGameMissionGroup.Instance);
-            bool canDelete = isUserMission && SaveGameStore.HasSaveState(pickedKey.Name);
-            deleteSaveButton.interactable = canDelete;
-        }
-
-        private static void OnDeleteClicked()
-        {
-            if (!hasPickedKey) return;
-            string saveName = pickedKey.Name;
-            if (!SaveGameStore.HasSaveState(saveName)) return;
-            ShowDeleteConfirmDialog(saveName);
-        }
-
-        private static void ShowDeleteConfirmDialog(string saveName)
-        {
-            CloseDeleteConfirmDialog();
-            MissionPicker picker = deletePicker != null ? deletePicker : SceneSingleton<MissionPicker>.i;
+            if (picker == null) picker = SceneSingleton<MissionPicker>.i;
             if (picker == null) return;
+            CloseDeleteConfirmDialog();
+            deleteDialogPicker = picker;
+            string saveName = key.Name;
             try
             {
                 Canvas canvas = picker.GetComponentInParent<Canvas>();
-                Transform parent = canvas != null ? canvas.transform : picker.transform;
+                if (canvas == null) canvas = picker.GetComponentInChildren<Canvas>(true);
+                if (canvas == null) canvas = UnityEngine.Object.FindAnyObjectByType<Canvas>();
+                if (canvas == null)
+                {
+                    Debug.LogError("[NoCampaign] No canvas was found for the delete confirmation dialog.");
+                    return;
+                }
+                // Use the picker's own canvas so the dialog shares its sorting context.
+                Transform parent = canvas.transform;
+                bool hasRaycaster = canvas.GetComponentInParent<GraphicRaycaster>() != null ||
+                    canvas.GetComponentInChildren<GraphicRaycaster>() != null;
+                if (!hasRaycaster) canvas.gameObject.AddComponent<GraphicRaycaster>();
 
                 deleteConfirmRoot = new GameObject("DeleteSavegameDialog", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
                 RectTransform rootRect = deleteConfirmRoot.GetComponent<RectTransform>();
@@ -203,8 +201,14 @@ namespace NoCampaign
                 rootRect.anchorMax = Vector2.one;
                 rootRect.offsetMin = Vector2.zero;
                 rootRect.offsetMax = Vector2.zero;
+                rootRect.localScale = Vector3.one;
+                CanvasGroup group = deleteConfirmRoot.AddComponent<CanvasGroup>();
+                group.interactable = true;
+                group.blocksRaycasts = true;
+                group.alpha = 1f;
                 Image dim = deleteConfirmRoot.GetComponent<Image>();
                 dim.color = new Color(0f, 0f, 0f, 0.75f);
+                dim.raycastTarget = true;
 
                 GameObject panel = new GameObject("Panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
                 RectTransform panelRect = panel.GetComponent<RectTransform>();
@@ -214,8 +218,10 @@ namespace NoCampaign
                 panelRect.pivot = new Vector2(0.5f, 0.5f);
                 panelRect.sizeDelta = new Vector2(560f, 240f);
                 panelRect.anchoredPosition = Vector2.zero;
+                panelRect.localScale = Vector3.one;
                 Image panelImage = panel.GetComponent<Image>();
                 panelImage.color = new Color(0.11f, 0.13f, 0.17f, 0.98f);
+                panelImage.raycastTarget = true;
 
                 TextMeshProUGUI templateText = Traverse.Create(picker).Field("missionDescription").GetValue<TextMeshProUGUI>();
                 TextMeshProUGUI message;
@@ -223,6 +229,7 @@ namespace NoCampaign
                 {
                     GameObject textObject = UnityEngine.Object.Instantiate(templateText.gameObject, panel.transform);
                     textObject.name = "Message";
+                    textObject.SetActive(true);
                     message = textObject.GetComponent<TextMeshProUGUI>();
                 }
                 else
@@ -239,6 +246,7 @@ namespace NoCampaign
                     messageRect.anchorMax = new Vector2(1f, 1f);
                     messageRect.offsetMin = new Vector2(24f, 96f);
                     messageRect.offsetMax = new Vector2(-24f, -24f);
+                    messageRect.localScale = Vector3.one;
                     Color normalColor = Traverse.Create(picker).Field("normalColor").GetValue<Color>();
                     message.color = normalColor.a > 0f ? normalColor : Color.white;
                     message.alignment = TextAlignmentOptions.Center;
@@ -246,6 +254,7 @@ namespace NoCampaign
                     message.fontSizeMin = 14f;
                     message.fontSizeMax = 32f;
                     message.richText = false;
+                    message.raycastTarget = false;
                     message.text = "Are you sure you want to delete\n" + saveName + "?";
                 }
 
@@ -257,6 +266,7 @@ namespace NoCampaign
                 CreateDialogButton(templateButton, panel.transform, "CANCEL", new Vector2(120f, 54f), CloseDeleteConfirmDialog);
 
                 deleteConfirmRoot.transform.SetAsLastSibling();
+                Debug.Log("[NoCampaign] Delete confirmation dialog opened for '" + saveName + "'.");
             }
             catch (Exception exception)
             {
@@ -272,6 +282,7 @@ namespace NoCampaign
             {
                 GameObject clone = UnityEngine.Object.Instantiate(template.gameObject, parent);
                 clone.name = "DialogButton_" + label;
+                clone.SetActive(true);
                 JamesFrowen.ScriptableVariables.UI.ButtonController controller =
                     clone.GetComponent<JamesFrowen.ScriptableVariables.UI.ButtonController>();
                 if (controller != null) UnityEngine.Object.Destroy(controller);
@@ -281,12 +292,15 @@ namespace NoCampaign
             {
                 GameObject clone = new GameObject("DialogButton_" + label, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
                 clone.transform.SetParent(parent, false);
+                Image image = clone.GetComponent<Image>();
+                if (image != null) image.color = new Color(0.2f, 0.24f, 0.32f, 1f);
                 button = clone.GetComponent<Button>();
             }
             if (button == null) return null;
 
             RemoveLayoutDrivers(button.gameObject);
             button.interactable = true;
+            if (button.targetGraphic != null) button.targetGraphic.raycastTarget = true;
             button.onClick.RemoveAllListeners();
             button.onClick.AddListener(delegate
             {
@@ -300,6 +314,7 @@ namespace NoCampaign
                 rect.pivot = new Vector2(0.5f, 0.5f);
                 rect.sizeDelta = new Vector2(200f, 54f);
                 rect.anchoredPosition = anchoredPosition;
+                rect.localScale = Vector3.one;
             }
             SetLabel(button.gameObject, label);
             return button;
@@ -316,19 +331,20 @@ namespace NoCampaign
 
         private static void ConfirmDelete(string saveName)
         {
+            MissionPicker picker = deleteDialogPicker;
             CloseDeleteConfirmDialog();
             string error;
             if (!SaveGameStore.DeleteSaveGame(saveName, out error))
             {
-                ShowPickerError(error ?? "Could not delete savegame.");
+                ShowPickerError(picker, error ?? "Could not delete savegame.");
                 return;
             }
-            RefreshAfterDelete();
+            RefreshAfterDelete(picker);
         }
 
-        private static void RefreshAfterDelete()
+        private static void RefreshAfterDelete(MissionPicker picker)
         {
-            MissionPicker picker = deletePicker != null ? deletePicker : SceneSingleton<MissionPicker>.i;
+            if (picker == null) picker = SceneSingleton<MissionPicker>.i;
             if (picker == null) return;
             try
             {
@@ -370,13 +386,15 @@ namespace NoCampaign
                 UnityEngine.Object.Destroy(deleteConfirmRoot);
             }
             deleteConfirmRoot = null;
+            deleteDialogPicker = null;
         }
 
-        private static void ShowPickerError(string message)
+        /// <summary>Show an error using the picker's existing failure overlay when available.</summary>
+        public static void ShowPickerError(MissionPicker picker, string message)
         {
+            if (picker == null) picker = SceneSingleton<MissionPicker>.i;
             try
             {
-                MissionPicker picker = deletePicker != null ? deletePicker : SceneSingleton<MissionPicker>.i;
                 if (picker == null)
                 {
                     Debug.LogError("[NoCampaign] " + message);
@@ -399,6 +417,7 @@ namespace NoCampaign
                 Debug.LogError("[NoCampaign] " + message + " (" + exception.Message + ")");
             }
         }
+
 
         /// <summary>Add the in-game Save Game button to the pause menu.</summary>
         public static void AddSaveButton(LeaderboardMenu menu)
@@ -457,6 +476,26 @@ namespace NoCampaign
             }
         }
 
+        /// <summary>Place the delete button without covering other picker controls.</summary>
+        private static void PlaceDeleteButton(Transform clone, Transform template)
+        {
+            try
+            {
+                if (clone == null || template == null || template.parent == null) return;
+                clone.SetAsLastSibling();
+                if (template.parent.GetComponent<LayoutGroup>() != null) return;
+                RectTransform cloneRect = clone as RectTransform;
+                RectTransform templateRect = template as RectTransform;
+                if (cloneRect == null || templateRect == null) return;
+                // Place above the template button so we never overlap sibling buttons that intercept clicks.
+                cloneRect.anchoredPosition = templateRect.anchoredPosition +
+                    new Vector2(0f, templateRect.rect.height + 8f);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         private static void OffsetIfNoLayout(Transform clone, Transform template, bool horizontal)
         {
             try
@@ -482,11 +521,13 @@ namespace NoCampaign
             for (int i = 0; i < tmpLabels.Length; i++)
             {
                 tmpLabels[i].text = text;
+                tmpLabels[i].raycastTarget = false;
             }
             Text[] labels = root.GetComponentsInChildren<Text>(true);
             for (int i = 0; i < labels.Length; i++)
             {
                 labels[i].text = text;
+                labels[i].raycastTarget = false;
             }
         }
 

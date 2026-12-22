@@ -58,16 +58,6 @@ namespace NoCampaign
         }
     }
 
-    [HarmonyPatch(typeof(MissionPicker), nameof(MissionPicker.SelectMission))]
-    internal static class MissionPickerSelectPatch
-    {
-        [HarmonyPostfix]
-        private static void Postfix(MissionKey item)
-        {
-            SaveGameUI.OnPickerSelect(item);
-        }
-    }
-
     [HarmonyPatch(typeof(LeaderboardMenu), "Awake")]
     internal static class LeaderboardMenuAwakePatch
     {
