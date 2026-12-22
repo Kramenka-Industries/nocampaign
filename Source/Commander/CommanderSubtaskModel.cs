@@ -62,13 +62,13 @@ namespace NoCampaign.Commander
                 tasks.Add(sead);
             }
 
-            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius, tuning);
+            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius, tuning, AirPriorityWeight);
             if (air != null)
             {
                 Subtask cap = New(SubtaskKind.Cap, "CAP", "enemy air", "intercept enemy air",
                     air.Position, Clamp(tuning.MinSubtaskRadius, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius), air.UnitId);
                 cap.Id = "cap:" + air.UnitId;
-                cap.Score = 0.7f + air.StrategicPriority * 0.05f;
+                cap.Score = 0.7f + air.StrategicPriority * 0.15f;
                 tasks.Add(cap);
             }
 
@@ -272,13 +272,13 @@ namespace NoCampaign.Commander
                 tasks.Add(sead);
             }
 
-            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius, tuning);
+            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius, tuning, AirPriorityWeight);
             if (air != null)
             {
                 Subtask cap = New(SubtaskKind.Cap, "CAP", "enemy air", "intercept enemy air",
                     air.Position, Clamp(tuning.MinSubtaskRadius, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius), air.UnitId);
                 cap.Id = "cap:" + air.UnitId;
-                cap.Score = 0.8f + air.StrategicPriority * 0.05f;
+                cap.Score = 0.8f + air.StrategicPriority * 0.15f;
                 tasks.Add(cap);
             }
 
@@ -342,7 +342,14 @@ namespace NoCampaign.Commander
             return nearest;
         }
 
-        private static EnemyContactInput BestContact(List<EnemyContactInput> enemies, EnemyClass wanted, MapPos centre, float radius, CommanderTuning tuning)
+        /// <summary>
+        /// How much a target's strategic value weighs against its distance when picking an air contact: heavy
+        /// bombers such as the SFB-81 Darkreach or the AB-4 Alkyon are priority CAP targets even when a fighter is
+        /// closer to the focus.
+        /// </summary>
+        private const float AirPriorityWeight = 2f;
+
+        private static EnemyContactInput BestContact(List<EnemyContactInput> enemies, EnemyClass wanted, MapPos centre, float radius, CommanderTuning tuning, float priorityWeight = 1f)
         {
             EnemyContactInput best = null;
             float bestScore = float.MinValue;
@@ -354,7 +361,7 @@ namespace NoCampaign.Commander
                 if (enemy.AgeSeconds > tuning.MaxIntelAgeSeconds) continue;
                 float distance = MapPos.Distance(enemy.Position, centre);
                 if (distance > radius) continue;
-                float score = enemy.StrategicPriority + 1f - distance / radius;
+                float score = enemy.StrategicPriority * priorityWeight + 1f - distance / radius;
                 if (score > bestScore || (score == bestScore && best != null && enemy.UnitId < best.UnitId))
                 {
                     bestScore = score;

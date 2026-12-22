@@ -13,7 +13,7 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
 | `SEIZE` | Airfield seizure | The focus is a `CaptureAirbase` objective whose airbase is neutral | The objective | Same |
 | `STRIKE` | Strike | Any other objective focus | The objective | Same |
 | `SEAD` | Suppress air defence | A **surface** air-defence contact (a ground vehicle or building with an anti-air role) within 12 km of the focus; never an aircraft | That contact | 1.2–5 km |
-| `CAP` | Combat air patrol | An enemy aircraft within 12 km of the focus | That aircraft | 1.2–5 km |
+| `CAP` | Combat air patrol | An enemy aircraft within 12 km of the focus; heavy bombers (high strategic value: SFB-81 Darkreach, AB-4 Alkyon) are priority targets | That aircraft | 1.2–5 km |
 | `CAS` | Close air support | Enemy ground within 12 km of the focus, or within 12 km of one of our ground vehicles or ships | That contact | 1.2–5 km |
 | `DCA` | Defensive counter-air (air screen) | Where a shield is needed: the friendly airbase, ground vehicle or ship with the highest enemy pressure near it; otherwise the launch-capable airbase nearest the focus. A defend focus leads with a screen over that base | That asset | 6 km |
 | `SCOUT` | Scout a grid square | Whenever the focus has no intel fresh enough to attack on (see below) | The focus point | 1.5 km |
@@ -21,7 +21,11 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
 - **Enemy classes** come from the unit's type first, then its own data: an aircraft is always `Air` (never air
   defence); a ground vehicle or building with `roleIdentity.antiAir >= 0.2` is surface air defence; other ground
   vehicles are `Ground`; ships are `Ship`. So a SAM is a `SEAD` target, not a `CAS` target, and an enemy fighter
-  is a `CAP` target, never `SEAD`.
+  is a `CAP` target, never `SEAD`. An aircraft is only an airborne-laser target (`ABL`, in the preparations)
+  when it actually carries a `<c>Laser</c>` weapon: the EW-25 Medusa or the laser-fitted C-75 Mercator. A
+  power-hungry weapon is not enough — jamming pods also draw on the power supply, and bombers such as the
+  Darkreach or the Alkyon are ordinary `Air` targets, chosen first by CAP for their strategic value
+  (`AirPriorityWeight` 2 in the CAP pick, and a larger strategic-priority term in its task score).
 - **Which contact** of a class: highest strategic priority plus proximity to the focus (for CAS, also proximity
   to our own troops when nothing is near the focus). Ties break on the unit id, so the pick is stable.
 - **Neutral airbases are not OCA targets.** Only an enemy-owned airbase gets an `OCA` (offensive counter-air)

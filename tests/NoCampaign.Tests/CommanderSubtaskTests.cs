@@ -17,6 +17,7 @@ namespace NoCampaign.Tests
             AirDefenceNearTheFocusAddsSead();
             AnAircraftIsNeverASeadTarget();
             EnemyAirAddsCap();
+            HeavyBombersArePriorityCapTargets();
             GroundNearTheFocusAddsCas();
             GroundNearOurOwnTroopsAddsCas();
             ALaunchBaseGetsAnAirScreen();
@@ -123,12 +124,32 @@ namespace NoCampaign.Tests
             Program.Equal(1500f, cap.Position.East, "cap at the aircraft");
         }
 
+        private static void HeavyBombersArePriorityCapTargets()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            // A fighter sits right on the focus; a heavy bomber (high strategic value) is farther away.
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 55, Position = new MapPos(1000f, 0f), StrategicPriority = 0.2f, Class = EnemyClass.Air, AgeSeconds = 10f,
+            });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 56, Position = new MapPos(8000f, 0f), StrategicPriority = 1f,
+                Class = EnemyClass.Air, Name = "AB-4M Alkyon", AgeSeconds = 10f,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask cap = Find(focus, SubtaskKind.Cap);
+            Program.Check(cap != null, "CAP task exists");
+            Program.Equal(56u, cap.UnitId, "the heavy bomber is the priority CAP target");
+        }
+
         private static void EnemyAirAddsCap()
         {
             CommanderInputs inputs = Base(Objective("alpha", 0f));
             inputs.Enemies.Add(new EnemyContactInput
             {
-                UnitId = 52, Position = new MapPos(0f, 2500f), StrategicPriority = 2f, Class = EnemyClass.Air,
+                UnitId = 52, Position = new MapPos(0f, 2500f), StrategicPriority = 0.2f, Class = EnemyClass.Air,
             });
 
             Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;

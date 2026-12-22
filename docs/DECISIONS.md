@@ -585,3 +585,23 @@ them. Player aircraft spawn at the saved place and at the saved forward speed, a
 their saved HP, ammo, flares, gear and ignition. The snapshot JSON of a player-controlled aircraft now carries its
 last live position and speed, which is what the spawner uses; AI aircraft that spawn at mission start are still
 repositioned by the runtime state as before. `lateUnitStates` is cleared on the next mission set.
+
+---
+
+## D-025 Airborne-laser (ABL) targets carry a real Laser weapon; heavy bombers are priority CAP targets
+
+**Date:** 2026-12-22
+
+**Context.** `EnemyClass.LaserAir` was decided by `WeaponInfo.energy`, an "energy weapon" flag. Other airborne
+gear draws on the aircraft's power supply too (jamming pods, radar), so an AB-4 Alkyon — a heavy bomber with
+electronic-warfare gear, no laser — was classified as an airborne laser and given an `ABL` preparation. The
+Darkreach and the Alkyon are heavy bombers and belong to air (CAP) targeting.
+
+**Decision.** `HasLaserWeapon` checks for an actual `Laser` weapon component on the spawned weapons of a station
+(falling back to the weapon prefab), not the `energy` flag. Only a Medusa or a laser-fitted Mercator is
+`LaserAir`; every other aircraft is `Air`. CAP now weights an air target's strategic value twice as heavily as
+its distance (`AirPriorityWeight = 2`) and its task score adds `0.15 × strategic priority`, so heavy bombers such
+as the Darkreach and the Alkyon are chosen first for CAP even when a fighter is nearer the focus.
+
+**Consequences.** The Alkyon and Darkreach no longer get `ABL`; they get `CAP` and outrank fighters in it. The
+`ABL` preparation remains for real airborne lasers.

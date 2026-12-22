@@ -992,7 +992,7 @@ namespace NoCampaign.Commander
         {
             if (unit is Aircraft)
             {
-                return HasEnergyWeapon(unit) ? EnemyClass.LaserAir : EnemyClass.Air;
+                return HasLaserWeapon(unit) ? EnemyClass.LaserAir : EnemyClass.Air;
             }
 
             float antiAir = unit.definition != null ? unit.definition.roleIdentity.antiAir : 0f;
@@ -1011,16 +1011,35 @@ namespace NoCampaign.Commander
             return EnemyClass.Other;
         }
 
-        /// <summary>True for an aircraft carrying an energy (laser) weapon: a Mercator or Medusa laser defence plane.</summary>
-        private static bool HasEnergyWeapon(Unit unit)
+        /// <summary>
+        /// True for an aircraft actually carrying a laser weapon (a <c>Laser</c> weapon component): the EW-25 Medusa
+        /// and the laser-fitted C-75 Mercator. A power-hungry weapon is not enough: the jamming pod and other
+        /// electronic-warfare gear also draw on the aircraft's power supply, and a bomber such as the AB-4 Alkyon or
+        /// the SFB-81 Darkreach is an ordinary air target (CAP), never an airborne-laser target.
+        /// </summary>
+        private static bool HasLaserWeapon(Unit unit)
         {
             List<WeaponStation> stations = unit.weaponStations;
             if (stations == null) return false;
             for (int i = 0; i < stations.Count; i++)
             {
                 WeaponStation station = stations[i];
-                if (station == null || station.WeaponInfo == null) continue;
-                if (station.WeaponInfo.energy) return true;
+                if (station == null) continue;
+
+                List<Weapon> weapons = station.Weapons;
+                if (weapons != null)
+                {
+                    for (int j = 0; j < weapons.Count; j++)
+                    {
+                        Weapon weapon = weapons[j];
+                        if (weapon == null) continue;
+                        if (weapon is Laser || weapon.GetComponent<Laser>() != null) return true;
+                    }
+                }
+
+                // Fall back to the weapon's prefab while the station has no spawned weapon objects yet.
+                WeaponInfo info = station.WeaponInfo;
+                if (info != null && info.weaponPrefab != null && info.weaponPrefab.GetComponent<Laser>() != null) return true;
             }
 
             return false;

@@ -25,7 +25,7 @@ in the chat prep line and in the log:
 | `AD` | Air defence | A key location (our airbase) has no own surface air-defence unit (Boltstrike, StratoLance, any SAM) within 25 km. The most pressured uncovered base is picked | The airbase | 10 km |
 | `DEAD` | Destroy enemy air defence | A fresh (≤30 min) enemy surface air-defence contact within 4× the task search radius of the focus | The contact | 1.2–5 km |
 | `SCOUT` | Scout a target square | An active objective whose grid square has no intel fresher than 30 min | The objective | 1.5 km |
-| `ABL` | Airborne laser | A fresh enemy aircraft carrying an energy (laser) weapon: a `C-75 Mercator` with the laser fit, or an `EW-25 Medusa` | The aircraft | 1.2–5 km |
+| `ABL` | Airborne laser | A fresh enemy aircraft that actually carries a `Laser` weapon: a `C-75 Mercator` with the laser fit, or an `EW-25 Medusa`. Other aircraft (Alkyon, Darkreach, jammers) are never `ABL`; they are `CAP` targets | The aircraft | 1.2–5 km |
 | `TBM` | Tactical ballistic missile launchers | A fresh enemy ground vehicle carrying a TBM launcher (`HLT TBM Launcher`, `Truck2-TBM`, or any vehicle with a Piledriver/TBM weapon). Score 0.95 while armed; **0.6 once spent** (see below) | The launcher | 1.2–5 km |
 
 - **Order and boost:** each preparation has a base weight (`TBM` 0.95, `ABL` 0.9, `DEAD` 0.85, `AD` 0.8,
