@@ -30,6 +30,12 @@ namespace NoCampaign
         /// <summary>Name of the pending savegame shown in logs.</summary>
         private static string pendingSaveName;
 
+        /// <summary>
+        /// Unit states whose unit was not in the scene yet when the save was restored: player-controlled aircraft are
+        /// queued by the spawner and spawn only when a player takes them. Applied the moment such a unit spawns.
+        /// </summary>
+        private static readonly Dictionary<string, UnitState> lateUnitStates = new Dictionary<string, UnitState>();
+
         /// <summary>Extra offset applied in singleplayer to keep mission time continuous after loading.</summary>
         public static float SinglePlayerMissionTimeOffset;
 
@@ -38,6 +44,7 @@ namespace NoCampaign
         {
             pendingState = null;
             pendingSaveName = null;
+            lateUnitStates.Clear();
             SinglePlayerMissionTimeOffset = 0f;
             if (mission == null) return;
             if (!mission.LoadKey.HasValue) return;
@@ -532,13 +539,19 @@ namespace NoCampaign
             if (saved == null || unit == null) return;
             saved.type = unit.definition.jsonKey;
             saved.faction = unit.NetworkHQ != null && unit.NetworkHQ.faction != null ? unit.NetworkHQ.faction.factionName : "";
-            if (!unit.BuiltIn)
+
+            // A player-controlled aircraft is not spawned at mission start: it is queued and spawned when a player
+            // takes it, from this snapshot. Its saved position and speed are therefore the spawn point and the
+            // starting velocity, so they must be current even for a built-in (mission-placed) aircraft.
+            Aircraft liveAircraft = unit as Aircraft;
+            bool playerControlled = liveAircraft != null && liveAircraft.Player != null;
+            if (!unit.BuiltIn || playerControlled)
             {
                 saved.globalPosition = unit.transform.position.ToGlobalPosition();
                 saved.rotation = unit.transform.rotation;
             }
 
-            Aircraft aircraft = unit as Aircraft;
+            Aircraft aircraft = liveAircraft;
             if (aircraft != null && saved is SavedAircraft)
             {
                 SavedAircraft savedAircraft = (SavedAircraft)saved;
@@ -550,6 +563,11 @@ namespace NoCampaign
                 {
                     savedAircraft.playerControlledPriority = 100;
                 }
+
+                // The spawner sets the aircraft's initial velocity to startingSpeed along its forward axis
+                // (Spawner.TrySpawnAircraft). Left at the mission's value it would spawn a mid-air aircraft at the
+                // wrong speed (usually zero) and it would stall and crash.
+                savedAircraft.startingSpeed = ForwardSpeed(aircraft);
                 try
                 {
                     savedAircraft.liveryKey = aircraft.NetworkLiveryKey;
@@ -590,6 +608,15 @@ namespace NoCampaign
                     savedBuilding.factoryOptions.productionTime = factory.ProductionInterval;
                 }
             }
+        }
+
+        /// <summary>The aircraft's current forward speed, the value the spawner turns into its starting velocity.</summary>
+        private static float ForwardSpeed(Aircraft aircraft)
+        {
+            Rigidbody body = aircraft.rb;
+            if (body == null) return 0f;
+            float speed = Vector3.Dot(body.linearVelocity, aircraft.transform.forward);
+            return speed > 0f && speed < 100000f ? speed : 0f;
         }
 
         private static SavedLoadout ConvertLoadout(Loadout loadout)
@@ -1187,12 +1214,18 @@ namespace NoCampaign
 
         private static void ApplyUnits(SaveGameState state)
         {
+            lateUnitStates.Clear();
             for (int i = 0; i < state.Units.Count; i++)
             {
                 UnitState unitState = state.Units[i];
                 Unit unit = FindUnit(unitState.UniqueName);
                 if (unit == null)
                 {
+                    // A player-controlled aircraft is spawned later, when a player takes it. Keep its state for then.
+                    if (unitState.IsAircraft && !string.IsNullOrEmpty(unitState.UniqueName))
+                    {
+                        lateUnitStates[unitState.UniqueName] = unitState;
+                    }
                     continue;
                 }
                 try
@@ -1203,6 +1236,30 @@ namespace NoCampaign
                 {
                     Debug.LogWarning("[NoCampaign] Could not restore unit '" + unitState.UniqueName + "': " + exception.Message);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Applies a saved unit state to a unit that spawned after the restore (a player-controlled aircraft the
+        /// spawner hands to a player on request). Applied once: the state is consumed.
+        /// </summary>
+        public static void ApplyLateSpawnedUnit(Unit unit)
+        {
+            if (unit == null || lateUnitStates.Count == 0) return;
+            string name = unit.UniqueName;
+            if (string.IsNullOrEmpty(name)) return;
+
+            UnitState state;
+            if (!lateUnitStates.TryGetValue(name, out state)) return;
+            lateUnitStates.Remove(name);
+            try
+            {
+                ApplyUnitState(unit, state);
+                Debug.Log("[NoCampaign] Restored runtime state on late-spawned unit '" + name + "'.");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[NoCampaign] Could not restore late-spawned unit '" + name + "': " + exception.Message);
             }
         }
 
@@ -1293,6 +1350,34 @@ namespace NoCampaign
             {
                 building.capturable = state.Capturable;
                 building.needsRepair = state.NeedsRepair;
+
+                // The faction keeps a server-side list of buildings needing repair, and the repair vehicle (the M12
+                // Jackknife's Repairer) only looks there. Setting the flag alone never registers the building, so
+                // put it back on the list (or off it) where the game's own damage handler would.
+                FactionHQ buildingHq = building.NetworkHQ;
+                if (buildingHq != null)
+                {
+                    if (state.NeedsRepair) buildingHq.NotifyNeedsRepair(building);
+                    else buildingHq.NotifyRepaired(building);
+                }
+
+                if (state.NeedsRepair)
+                {
+                    // The building was damaged before the save, not just now: let it be repaired at once instead of
+                    // waiting out the game's 30 s "recently damaged" grace (Building.IsRepairable).
+                    FieldInfo damagedAt = FindField(building.GetType(), "timeLastDamaged");
+                    if (damagedAt != null && damagedAt.FieldType == typeof(float))
+                    {
+                        try
+                        {
+                            damagedAt.SetValue(building, Time.timeSinceLevelLoad - 31f);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                }
+
                 if (state.Factory != null)
                 {
                     Factory factory = building.GetComponent<Factory>();

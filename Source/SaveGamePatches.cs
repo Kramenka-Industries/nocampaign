@@ -38,6 +38,21 @@ namespace NoCampaign
         }
     }
 
+    /// <summary>
+    /// A player-controlled aircraft is queued by the spawner at mission start and spawned only when a player takes
+    /// it. Its saved runtime state (velocity, damage, ammo) is applied here as soon as it spawns.
+    /// </summary>
+    [HarmonyPatch(typeof(Spawner), nameof(Spawner.TrySpawnPlayerControlled))]
+    internal static class PlayerAircraftSpawnPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(bool __result, object[] __args)
+        {
+            if (!__result || __args == null || __args.Length < 2) return;
+            SaveGameManager.ApplyLateSpawnedUnit(__args[1] as Aircraft);
+        }
+    }
+
     [HarmonyPatch(typeof(MissionSelectGroupButtons), "Awake")]
     internal static class MissionSelectGroupButtonsPatch
     {

@@ -551,3 +551,37 @@ savegame continues its mission time, it skips the grace and plans at once.
 
 **Consequences.** Nothing commander-related happens for the first five minutes of mission time; a spectator
 sees no rings either. The grace only affects the commander, not the game's own AI.
+
+---
+
+## D-024 Save/load: repair registration and late-spawned player aircraft
+
+**Date:** 2026-12-22
+
+**Context.** Two savegame bugs: (1) the M12 Jackknife (a `Repairer` vehicle) did not repair damaged buildings after a
+load; (2) a host spawning into a player-controlled aircraft in flight got the wrong speed, stalled and crashed.
+
+**Causes.** (1) `FactionHQ.unitsNeedingRepair` is a server-side list the repair vehicle searches
+(`Repairer.SearchForRepair` → `FactionHQ.TryGetUnitNeedingRepair`); the game fills it from
+`Building.Building_OnPartDamage` → `NotifyNeedsRepair`. Our restore set `Building.needsRepair` directly and never
+registered the building, so the repairer never saw it. (2) A player-controlled `SavedAircraft` is not spawned at
+mission start: `Spawner` queues it (`pendingPlayerControlled`) and spawns it when a player takes it, with initial
+velocity `startingSpeed × forward` (`Spawner.TrySpawnAircraft`). We never captured `startingSpeed`, and for a
+built-in (mission-placed) aircraft we also skipped updating its snapshot position — the aircraft thus spawned
+mid-air at zero speed and crashed. When the spawn happened after `OnMissionStarted`'s restore (a late-joining
+host/player), the runtime `UnitState` (velocity, HP, ammo) was never applied to it either.
+
+**Decision.** (1) In `ApplyUnitState`'s building branch, after restoring `needsRepair`, call
+`NetworkHQ.NotifyNeedsRepair` (or `NotifyRepaired`) so the HQ list matches the restored damage, and backdate the
+private `timeLastDamaged` field by 31 s so `Building.IsRepairable()` doesn't make the Jackknife wait out the 30 s
+"recently damaged" grace after a load. (2) Capture `SavedAircraft.startingSpeed` from the live forward speed
+(dot of `rb.linearVelocity` and `transform.forward`, clamped ≥ 0) and update the snapshot position/rotation for a
+player-controlled aircraft even when it is built-in. Also: states of aircraft that were not in the scene at restore
+are kept in `lateUnitStates` and applied (once, consumed) by a Harmony postfix on
+`Spawner.TrySpawnPlayerControlled` (`SaveGamePatches.PlayerAircraftSpawnPatch` → `SaveGameManager.ApplyLateSpawnedUnit`).
+
+**Consequences.** Restored damaged buildings appear on the faction's repair list at once and the Jackknife repairs
+them. Player aircraft spawn at the saved place and at the saved forward speed, and (when they spawn late) get
+their saved HP, ammo, flares, gear and ignition. The snapshot JSON of a player-controlled aircraft now carries its
+last live position and speed, which is what the spawner uses; AI aircraft that spawn at mission start are still
+repositioned by the runtime state as before. `lateUnitStates` is cleared on the next mission set.

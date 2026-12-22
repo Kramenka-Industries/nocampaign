@@ -121,6 +121,11 @@ The **Load Savegame** tab filters the User list to folders containing `savegame_
 - Saving is host/server authoritative; clients see the Save Game button disabled.
 - Built-in map units are restored by unique name on the server; custom spawned units are baked
   into the mission snapshot so they spawn at the saved positions on all clients.
+- A player-controlled aircraft is not spawned until a player takes it: the snapshot carries its saved
+  position, heading and forward speed (the spawner's `startingSpeed`), and its runtime state (velocity,
+  hit points, ammo, flares) is applied the moment it spawns, so it does not stall mid-air.
+- Restored damaged buildings are put back on the faction's "needs repair" list, and counted as damaged
+  long enough ago, so a repair vehicle (M12 Jackknife) repairs them again.
 - Multiplayer clients receive baked mission state immediately. Server-only runtime details
   (e.g. partial hit points on units that have not been damaged since joining) may not be visible
   to a client joining after the load until that unit is damaged; the next campaign layer can add a
