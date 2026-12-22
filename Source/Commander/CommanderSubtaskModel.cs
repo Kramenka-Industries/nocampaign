@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 
-// Breaks a focus into at most three tasks the way a high command would: the strike itself, the air-defence
-// suppression around it, close air support where enemy ground forces sit near the objective or our own
-// troops, and a defensive air screen over the launch base. Pure arithmetic over the same inputs the focus
-// model scores: no Unity types, deterministic (ties break on the subtask id). See docs/SUBTASKS.md.
+// Breaks a focus into at most three tasks the way a high command would: the strike itself, air-defence
+// suppression on surface air defence around it, a combat air patrol against enemy aircraft, close air support
+// where enemy ground forces sit near the objective or our own troops, and a defensive air screen over the
+// launch base. SEAD/DEAD targets only surface air defence, never aircraft. Pure arithmetic over the same
+// inputs the focus model scores: no Unity types, deterministic (ties break on the subtask id).
+// See docs/SUBTASKS.md.
 namespace NoCampaign.Commander
 {
     public static class CommanderSubtaskModel
@@ -59,6 +61,16 @@ namespace NoCampaign.Commander
                 tasks.Add(sead);
             }
 
+            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius);
+            if (air != null)
+            {
+                Subtask cap = New(SubtaskKind.Cap, "CAP", "enemy air", "intercept enemy air",
+                    air.Position, Clamp(tuning.MinSubtaskRadius, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius), air.UnitId);
+                cap.Id = "cap:" + air.UnitId;
+                cap.Score = 0.7f + air.StrategicPriority * 0.05f;
+                tasks.Add(cap);
+            }
+
             EnemyContactInput ground = BestGroundContact(inputs, focus.Position, tuning.SubtaskSearchRadius);
             if (ground != null)
             {
@@ -96,6 +108,16 @@ namespace NoCampaign.Commander
                 sead.Id = "sead:" + defence.UnitId;
                 sead.Score = 0.7f + defence.StrategicPriority * 0.05f;
                 tasks.Add(sead);
+            }
+
+            EnemyContactInput air = BestContact(inputs.Enemies, EnemyClass.Air, focus.Position, tuning.SubtaskSearchRadius);
+            if (air != null)
+            {
+                Subtask cap = New(SubtaskKind.Cap, "CAP", "enemy air", "intercept enemy air",
+                    air.Position, Clamp(tuning.MinSubtaskRadius, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius), air.UnitId);
+                cap.Id = "cap:" + air.UnitId;
+                cap.Score = 0.8f + air.StrategicPriority * 0.05f;
+                tasks.Add(cap);
             }
 
             EnemyContactInput ground = BestGroundContact(inputs, focus.Position, tuning.SubtaskSearchRadius);

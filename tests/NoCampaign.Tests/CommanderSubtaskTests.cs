@@ -12,6 +12,8 @@ namespace NoCampaign.Tests
             AnObjectiveFocusAlwaysHasAStrike();
             CaptureAirbaseIsTaskedAsOca();
             AirDefenceNearTheFocusAddsSead();
+            AnAircraftIsNeverASeadTarget();
+            EnemyAirAddsCap();
             GroundNearTheFocusAddsCas();
             GroundNearOurOwnTroopsAddsCas();
             ALaunchBaseGetsAnAirScreen();
@@ -52,6 +54,39 @@ namespace NoCampaign.Tests
             Program.Equal("SEAD", sead.Code, "sead code");
             Program.Equal(11u, sead.UnitId, "sead targets the contact's unit");
             Program.Equal(2000f, sead.Position.East, "sead at the contact");
+        }
+
+        private static void AnAircraftIsNeverASeadTarget()
+        {
+            // A fighter has an anti-air role in the game data, but SEAD is for surface air defence only.
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 51, Position = new MapPos(1500f, 0f), StrategicPriority = 1f, Class = EnemyClass.Air,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Check(Find(focus, SubtaskKind.Sead) == null, "no SEAD task for an aircraft");
+            Subtask cap = Find(focus, SubtaskKind.Cap);
+            Program.Check(cap != null, "an enemy aircraft gets a CAP task");
+            Program.Equal("CAP", cap.Code, "cap code");
+            Program.Equal(51u, cap.UnitId, "cap targets the aircraft");
+            Program.Equal(1500f, cap.Position.East, "cap at the aircraft");
+        }
+
+        private static void EnemyAirAddsCap()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 52, Position = new MapPos(0f, 2500f), StrategicPriority = 2f, Class = EnemyClass.Air,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask cap = Find(focus, SubtaskKind.Cap);
+            Program.Check(cap != null, "CAP task exists for enemy air near the focus");
+            Program.Equal(SubtaskKind.Strike, focus.Subtasks[0].Kind, "the strike stays the top task");
+            Program.Check(focus.Subtasks.Count >= 2, "strike and CAP both fit in three");
         }
 
         private static void GroundNearTheFocusAddsCas()

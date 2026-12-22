@@ -58,6 +58,15 @@ namespace NoCampaign.Tests
 
             Program.Check(!CommanderFocusState.TryValidate(tooMany, out error), "more than three subtasks rejected");
 
+            CommanderFocusState capState = Good();
+            var cap = new CommanderSubtaskState();
+            cap.Kind = SubtaskKind.Cap;
+            cap.Code = "CAP";
+            cap.Label = "enemy air";
+            cap.Radius = 1500f;
+            capState.Subtasks.Add(cap);
+            Program.Check(CommanderFocusState.TryValidate(capState, out error), "CAP subtask is valid: " + error);
+
             CommanderFocusState badSubtask = Good();
             var broken = new CommanderSubtaskState();
             broken.Kind = (SubtaskKind)42;

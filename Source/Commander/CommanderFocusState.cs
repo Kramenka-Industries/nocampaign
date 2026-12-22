@@ -19,8 +19,8 @@ namespace NoCampaign.Commander
 
     public sealed class CommanderFocusState
     {
-        /// <summary>3 adds the subtask list.</summary>
-        public const byte CurrentProtocol = 3;
+        /// <summary>4 adds the CAP subtask kind; SEAD is surface air defence only.</summary>
+        public const byte CurrentProtocol = 4;
         public const int MaxLabel = CommanderFocusModel.MaxLabel;
         public const int MaxReason = CommanderFocusModel.MaxReason;
         public const int MaxFaction = 32;
@@ -163,7 +163,7 @@ namespace NoCampaign.Commander
 
                 if (subtask.Kind != SubtaskKind.Oca && subtask.Kind != SubtaskKind.Strike &&
                     subtask.Kind != SubtaskKind.Sead && subtask.Kind != SubtaskKind.Cas &&
-                    subtask.Kind != SubtaskKind.Dca)
+                    subtask.Kind != SubtaskKind.Dca && subtask.Kind != SubtaskKind.Cap)
                 {
                     error = "unknown subtask kind";
                     return false;

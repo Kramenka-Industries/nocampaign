@@ -38,10 +38,10 @@ namespace NoCampaign.Commander
     {
         Other = 0,
 
-        /// <summary>An air-defence unit: anti-air role (SAM, AAA, a warship with an AA role).</summary>
+        /// <summary>A surface air-defence unit: a ground vehicle or building with an anti-air role (SAM, AAA). Never an aircraft.</summary>
         AirDefence = 1,
 
-        /// <summary>A ground vehicle.</summary>
+        /// <summary>A ground vehicle without an anti-air role.</summary>
         Ground = 2,
 
         /// <summary>An aircraft.</summary>

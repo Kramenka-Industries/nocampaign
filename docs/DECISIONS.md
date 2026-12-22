@@ -354,3 +354,24 @@ focus bumps the revision and is republished without a chat line; the focus hold 
 are the commander's stated plan and the players' instructions. The weights and 12 km search radius are tuning
 defaults (`CommanderTuning`), not yet config keys. A mission with no objectives and no threatened base still
 has no focus and so no subtasks.
+
+---
+
+## D-016 SEAD/DEAD targets only surface air defence; enemy aircraft get a CAP task
+
+**Date:** 2026-12-22
+
+**Context.** The first subtask build classified any contact with `roleIdentity.antiAir >= 0.2` as air defence,
+and a fighter's air-to-air role is well above that, so an enemy aircraft was labelled "enemy AD" and given a
+`SEAD` ring. SEAD/DEAD is a surface mission: it is flown against SAMs, AAA and radar sites, never against
+fighters.
+
+**Decision.** Classify by unit type first, role data second: an aircraft is always `Air`; a ground vehicle or
+building with `antiAir >= 0.2` is surface air defence; other ground vehicles are `Ground`; ships stay `Ship`.
+Enemy aircraft are not dropped: a new `CAP` subtask (combat air patrol, code `CAP`, label "enemy air") is
+tasked on the highest-priority enemy aircraft within 12 km of the focus, weighted 0.7 when attacking and 0.8
+when defending. Protocol bumps to 4 because a new subtask kind value travels on the wire.
+
+**Consequences.** SEAD rings only ever sit on surface air-defence sites; a fighter contact becomes a CAP ring on
+the aircraft. The 3-subtask cap now competes strike, SEAD, CAP, CAS, DCA against each other: with enemies of
+every kind around a focus, the strike, SEAD and CAP win.

@@ -553,14 +553,26 @@ namespace NoCampaign.Commander
             }
         }
 
-        /// <summary>What an enemy contact is for tasking: air defence first, then ship, ground, air.</summary>
+        /// <summary>
+        /// What an enemy contact is for tasking. Aircraft are always air, never air defence: SEAD/DEAD targets only
+        /// surface air defence (a ground vehicle or building with an anti-air role). Ships stay ships.
+        /// </summary>
         private static EnemyClass Classify(Unit unit)
         {
-            float antiAir = unit.definition != null ? unit.definition.roleIdentity.antiAir : 0f;
-            if (antiAir >= 0.2f) return EnemyClass.AirDefence;
-            if (unit is Ship) return EnemyClass.Ship;
-            if (unit is GroundVehicle) return EnemyClass.Ground;
             if (unit is Aircraft) return EnemyClass.Air;
+
+            float antiAir = unit.definition != null ? unit.definition.roleIdentity.antiAir : 0f;
+            if (unit is GroundVehicle)
+            {
+                return antiAir >= 0.2f ? EnemyClass.AirDefence : EnemyClass.Ground;
+            }
+
+            if (unit is Building)
+            {
+                return antiAir >= 0.2f ? EnemyClass.AirDefence : EnemyClass.Other;
+            }
+
+            if (unit is Ship) return EnemyClass.Ship;
             return EnemyClass.Other;
         }
 
