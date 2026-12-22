@@ -46,6 +46,12 @@ namespace NoCampaign.Commander
 
                 var aircraft = searcher as Aircraft;
                 if (aircraft == null) return;
+
+                // An aircraft on a commander flight picks its own targets from the flight's task; the focus bias
+                // must not pull it off them.
+                CommanderFlight flight;
+                if (CommanderAirService.TryGetFlight(aircraft, out flight)) return;
+
                 FactionHQ hq = searcher.NetworkHQ;
                 if (hq == null) return;
 

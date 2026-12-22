@@ -1,8 +1,9 @@
 # Flight tasking (slice 2, first increment)
 
 The commander launches one AI aircraft for the top actionable task on its focus and keeps it on that
-task. Three tasks in this increment: **Scout**, **TBM hunt**, **ABL hunt**. Server only, like the rest of
-the commander. Decisions: [DECISIONS.md](DECISIONS.md) D-026.
+task. Tasks: **Scout**, **TBM hunt**, **ABL hunt**, **SEAD**, **Strike** (OCA/SEIZE/STRIKE), **CAP** and
+**DCA**. Server only, like the rest of the commander. Decisions: [DECISIONS.md](DECISIONS.md) D-026, D-027,
+D-028.
 
 ## Which tasks launch flights
 
@@ -14,6 +15,10 @@ score first:
 | `Scout` | the `SCOUT` subtask or the `SCOUT` preparation | carries **recon/scanner missiles** (Eyeball Mk.II) | takes a stand-off picture from 20 km first, then overflies the square to pre-spot it (see below) |
 | `HuntTbm` | the `TBM` preparation | ground-attack weapons | flies to the launcher's area and attacks enemy TBM launchers there |
 | `HuntAbl` | the `ABL` preparation | both **short- and long-range A2A** missiles | flies to the laser aircraft's area and attacks enemy airborne-laser aircraft there |
+| `Sead` | the `SEAD` subtask or the `DEAD` preparation | **anti-radar** missiles (ARAD) | attacks enemy surface air-defence units in its area |
+| `Strike` | the `OCA`, `SEIZE` or `STRIKE` subtask | **strike ordnance** (bombs, anti-surface missiles) | attacks ground/surface units at the objective |
+| `Cap` | the `CAP` subtask | **air-to-air** missiles (longer reach preferred) | holds over the area and intercepts enemy aircraft |
+| `Dca` | the `DCA` subtask | **air-to-air** missiles | holds over the screened base/force and intercepts enemy aircraft near it |
 
 ### A scout's two phases
 
@@ -44,6 +49,9 @@ Rules — **cheapest aircraft that can do the job**, loadout strength only break
 | Scout | a loadout with a scanner missile | CI-22 Cricket, SAH-46 Chicane, A-19 Brawler |
 | HuntTbm | a loadout with any ground-attack weapon | A-19 Brawler, SAH-46 Chicane |
 | HuntAbl | a loadout with **both** short and long range A2A | FS-12 Revoker, FS-20 Vortex, KR-67 Ifrit |
+| Sead | a loadout with **anti-radar** missiles | aircraft that can carry ARAD-116 |
+| Strike | a loadout with ground-attack ordnance | A-19 Brawler, SAH-46 Chicane, SFB-81 Darkreach |
+| Cap / Dca | a loadout with any air-to-air missile (CAP prefers longer reach) | FS-12 Revoker, FS-20 Vortex, KR-67 Ifrit |
 
 The choice is made from whatever aircraft the mission really has (stock and modded), never from hard-coded
 names; `Loadout.AllowedByHQ` filters out restricted weapons and the loadout is skipped when the faction
@@ -54,9 +62,9 @@ cannot get the airframe (reserve supply or funds).
 Per faction and 5 s evaluation, when a focus exists:
 
 1. Prune finished/lost flights, expire stale pending spawns, fire the scouts' recon missiles.
-2. Pick the highest-scoring Scout/TBM/ABL task on the focus.
+2. Pick the highest-scoring task on the focus among Scout, TBM, ABL, SEAD, Strike, CAP and DCA.
 3. Skip when a flight of that kind is already up, when the launch cooldown (90 s per kind) has not passed,
-   or when the faction already has 2 flights in the air.
+   or when the faction already has 3 flights in the air.
 4. Choose aircraft + loadout (`CommanderAirModel.Choose`); choose the launch-capable airbase nearest the
    task; if no hangar can take that type, try the next-best aircraft.
 5. Take an airframe from reserve (or buy one from faction funds), spawn it at that airbase with the loadout
@@ -72,7 +80,7 @@ soon as its recon missiles are gone.
 
 | Hook | Effect for a flight | For everything else |
 | --- | --- | --- |
-| `CombatAI.ChooseHQTarget` (prefix) | a hunt flight's only targets are the task's own kind (TBM launchers or laser aircraft) inside its area; a scout never attacks | unchanged (the focus bias postfix still applies) |
+| `CombatAI.ChooseHQTarget` (prefix) | a flight's only targets are the ones its task names inside its area: TBM launchers (TBM), laser aircraft (ABL), air defence (SEAD), enemy aircraft (CAP/DCA), ground/surface units at the objective (Strike); a scout never attacks. The focus-bias postfix (slice 1) skips aircraft on a flight | unchanged (the focus bias postfix still applies) |
 | `AIPilotCombatModes.NoTarget` (postfix) | destination = area centre, `timeWithoutTarget = 0`: the aircraft holds over its area instead of chasing the closest objective or going home | unchanged |
 | `AIPilotCombatModes.RunAttackMode` (postfix) | destination clamped inside the area radius | unchanged |
 | `FactionHQ.RegisterFactionUnit` (postfix) | adopt the newly spawned aircraft for a pending launch | — |
@@ -84,8 +92,8 @@ logs once and leaves that part of the AI alone. Recon missiles are fired from th
 
 ## Limits and what is next
 
-- One flight per task kind at a time, two flights per faction, 90 s cooldown per kind; 15 min per flight.
-- Flights do not yet cover SEAD, OCA/SEIZE/STRIKE, DCA or CAP tasks, and the focus bias (slice 1) is still
-  the only thing guiding the game's own AI outside these flights.
+- One flight per task kind at a time, three flights per faction, 90 s cooldown per kind; 15 min per flight.
+- A CAP flight's area is where its target aircraft was when it launched; it does not follow the aircraft.
+- The focus bias (slice 1) is still the only thing guiding the rest of the game's own AI.
 - A flight is not shown as its own map marker; the task it works (SCOUT/TBM/ABL cyan ring) is already on the map.
 - No fuel or rearm cycle beyond the game's own: the flight returns and lands when it expires.

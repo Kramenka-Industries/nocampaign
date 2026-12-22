@@ -69,7 +69,10 @@ namespace NoCampaign.Commander
         public const float ScannerShotInterval = 12f;
 
         /// <summary>Most flights a faction has in the air at once.</summary>
-        public const int MaxFlightsPerFaction = 2;
+        public const int MaxFlightsPerFaction = 3;
+
+        /// <summary>Smallest area radius a CAP or DCA flight holds in, in metres.</summary>
+        public const float ScreenHoldRadius = 8000f;
 
         /// <summary>Smallest search radius around the task area for a hunt target, in metres.</summary>
         public const float HuntSearchRadius = 20000f;
@@ -204,7 +207,10 @@ namespace NoCampaign.Commander
 
         // ---- tasks ----------------------------------------------------------------------------------------
 
-        /// <summary>The highest-scoring actionable task on the focus: SCOUT, TBM or ABL.</summary>
+        /// <summary>
+        /// The highest-scoring actionable task on the focus: SCOUT, TBM or ABL from the preparations, SEAD, strike,
+        /// CAP or DCA from the subtasks.
+        /// </summary>
         private static bool PickTask(Focus focus, out FlightTask best)
         {
             best = default(FlightTask);
@@ -220,6 +226,7 @@ namespace NoCampaign.Commander
                     case PrepKind.Scout: kind = FlightTaskKind.Scout; break;
                     case PrepKind.Tbm: kind = FlightTaskKind.HuntTbm; break;
                     case PrepKind.AirborneLaser: kind = FlightTaskKind.HuntAbl; break;
+                    case PrepKind.Dead: kind = FlightTaskKind.Sead; break;
                     default: continue;
                 }
 
@@ -229,9 +236,22 @@ namespace NoCampaign.Commander
             for (int i = 0; i < focus.Subtasks.Count; i++)
             {
                 Subtask subtask = focus.Subtasks[i];
-                if (subtask == null || subtask.Kind != SubtaskKind.Scout) continue;
-                Consider(ref best, ref found, FlightTaskKind.Scout, subtask.Position, subtask.Radius,
-                    subtask.UnitId, subtask.Label, subtask.Score);
+                if (subtask == null) continue;
+                FlightTaskKind kind;
+                float radius = subtask.Radius;
+                switch (subtask.Kind)
+                {
+                    case SubtaskKind.Scout: kind = FlightTaskKind.Scout; break;
+                    case SubtaskKind.Oca:
+                    case SubtaskKind.Seize:
+                    case SubtaskKind.Strike: kind = FlightTaskKind.Strike; break;
+                    case SubtaskKind.Sead: kind = FlightTaskKind.Sead; break;
+                    case SubtaskKind.Cap: kind = FlightTaskKind.Cap; radius = Mathf.Max(radius, ScreenHoldRadius); break;
+                    case SubtaskKind.Dca: kind = FlightTaskKind.Dca; radius = Mathf.Max(radius, ScreenHoldRadius); break;
+                    default: continue;
+                }
+
+                Consider(ref best, ref found, kind, subtask.Position, radius, subtask.UnitId, subtask.Label, subtask.Score);
             }
 
             return found;
@@ -770,6 +790,13 @@ namespace NoCampaign.Commander
 
                 if (info == null) continue;
 
+                if (info.effectiveness.antiRadar >= 0.3f && info.missile)
+                {
+                    option.AntiRadarCount += rounds;
+                    option.AntiRadarPower += info.effectiveness.antiRadar * rounds;
+                    continue;
+                }
+
                 if (info.effectiveness.antiSurface >= 0.3f || info.bomb || info.glideBomb)
                 {
                     option.GroundAttackCount += rounds;
@@ -828,7 +855,6 @@ namespace NoCampaign.Commander
                 return true;
             }
 
-            EnemyClass wanted = flight.Kind == FlightTaskKind.HuntTbm ? EnemyClass.TbmLauncher : EnemyClass.LaserAir;
             float radius = Mathf.Max(HuntSearchRadius, flight.HoldRadius * 3f);
 
             Unit bestUnit = null;
@@ -844,7 +870,7 @@ namespace NoCampaign.Commander
                 Unit unit;
                 if (!info.TryGetUnit(out unit) || unit == null || unit.disabled) continue;
                 if (unit.NetworkHQ == null || unit.NetworkHQ == hq) continue;
-                if (CommanderService.ClassOf(unit) != wanted) continue;
+                if (!WantedTarget(flight.Kind, CommanderService.ClassOf(unit))) continue;
 
                 GlobalPosition position = unit.GlobalPosition();
                 float east = position.x - flight.Center.x;
@@ -878,6 +904,30 @@ namespace NoCampaign.Commander
 
             result = new CombatAI.TargetSearchResults(bestUnit, bestStation, bestOpportunity, false, false);
             return true;
+        }
+
+        /// <summary>What kind of enemy unit a flight of this task attacks.</summary>
+        private static bool WantedTarget(FlightTaskKind kind, EnemyClass enemyClass)
+        {
+            switch (kind)
+            {
+                case FlightTaskKind.HuntTbm:
+                    return enemyClass == EnemyClass.TbmLauncher;
+                case FlightTaskKind.HuntAbl:
+                    return enemyClass == EnemyClass.LaserAir;
+                case FlightTaskKind.Sead:
+                    return enemyClass == EnemyClass.AirDefence;
+                case FlightTaskKind.Cap:
+                case FlightTaskKind.Dca:
+                    return enemyClass == EnemyClass.Air || enemyClass == EnemyClass.LaserAir;
+                case FlightTaskKind.Strike:
+                    // The objective itself: anything on the ground (or on the water) at the objective.
+                    return enemyClass == EnemyClass.Ground || enemyClass == EnemyClass.AirDefence ||
+                           enemyClass == EnemyClass.Ship || enemyClass == EnemyClass.TbmLauncher ||
+                           enemyClass == EnemyClass.Other;
+                default:
+                    return false;
+            }
         }
 
         /// <summary>
@@ -936,6 +986,14 @@ namespace NoCampaign.Commander
                     return "COMMAND (" + faction + "): TBM hunt " + flight.AircraftName + " from " + flight.AirbaseName + " on " + flight.Place;
                 case FlightTaskKind.HuntAbl:
                     return "COMMAND (" + faction + "): laser hunt " + flight.AircraftName + " from " + flight.AirbaseName + " on " + flight.Place;
+                case FlightTaskKind.Sead:
+                    return "COMMAND (" + faction + "): SEAD flight " + flight.AircraftName + " from " + flight.AirbaseName + " on " + flight.Place;
+                case FlightTaskKind.Strike:
+                    return "COMMAND (" + faction + "): strike flight " + flight.AircraftName + " from " + flight.AirbaseName + " on " + flight.Place;
+                case FlightTaskKind.Cap:
+                    return "COMMAND (" + faction + "): CAP flight " + flight.AircraftName + " from " + flight.AirbaseName + " over " + flight.Place;
+                case FlightTaskKind.Dca:
+                    return "COMMAND (" + faction + "): air screen " + flight.AircraftName + " from " + flight.AirbaseName + " over " + flight.Place;
                 default:
                     return "COMMAND (" + faction + "): flight " + flight.AircraftName + " launched";
             }

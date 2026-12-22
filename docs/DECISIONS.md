@@ -658,3 +658,27 @@ the stand-off phase.
 
 **Consequences.** The first picture of a square arrives before the aircraft is near anything; the overpass
 only happens after that. The 20 km / 2 km / 30 s values are model constants, not config keys yet.
+
+---
+
+## D-028 Slice 2, second increment: SEAD, Strike, CAP and DCA flights
+
+**Date:** 2026-12-22
+
+**Context.** D-026 launched flights only for the three preparation tasks (Scout, TBM, ABL). The focus's
+subtasks named the rest — SEAD on surface air defence, OCA/SEIZE/STRIKE on the objective, CAP on enemy
+aircraft, DCA over a screened base — but nothing sent an aircraft for them.
+
+**Decision.** `FlightTaskKind` gained `Sead`, `Strike`, `Cap`, `Dca`. `CommanderAirModel` counts
+anti-radar ordnance (`effectiveness.antiRadar >= 0.3`) and fits: SEAD needs anti-radar missiles, Strike
+needs ground-attack ordnance, CAP and DCA need any air-to-air missile (CAP scores long-range rounds a little
+higher). `CommanderAirService.PickTask` now also maps the subtasks (SEAD, OCA/SEIZE/STRIKE -> Strike, CAP,
+DCA) and the `DEAD` preparation -> SEAD; a CAP/DCA flight holds in an area of at least 8 km. Each flight
+attacks only the class its task names (`WantedTarget`: air defence, aircraft, or surface units at the
+objective). The focus-bias postfix (`CommanderTargetPatch`) now leaves aircraft on a commander flight alone,
+so it cannot pull a flight off its task's targets. The per-faction flight cap went from 2 to 3, cooldown and
+durations unchanged.
+
+**Consequences.** Every subtask the commander shows now has an aircraft flying it, except the defensive
+`DCA` which is a screen over the named base. A CAP flight's area is where its target was at launch; it does
+not chase. Spawn weighting (`DeployAIAircraft`/`SortAirbases`) is still open.

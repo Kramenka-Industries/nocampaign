@@ -5,6 +5,10 @@ using System.Collections.Generic;
 //              possible (a Cricket, Chicane or Brawler): fire the sensor missiles out to see a whole square.
 //   HuntTbm -> a ground-attack aircraft with air-to-ground weapons (a Brawler or Chicane).
 //   HuntAbl -> a jet fighter able to carry both short and long range air-to-air missiles (Revoker, Vortex, Ifrit).
+//   Sead    -> an anti-radar aircraft (anti-radiation missiles) to take out enemy air defence.
+//   Strike  -> an aircraft with air-to-ground ordnance to hit the objective (bombs, stand-off missiles).
+//   Cap     -> an air-to-air fighter to intercept enemy aircraft near the focus.
+//   Dca     -> an air-to-air fighter to screen a friendly base against enemy aircraft.
 // Pure arithmetic over plain data the glue builds from the game's aircraft definitions: no Unity types.
 // See docs/FLIGHT_TASKING.md.
 namespace NoCampaign.Commander
@@ -20,6 +24,18 @@ namespace NoCampaign.Commander
 
         /// <summary>Hunt enemy airborne-laser aircraft (Mercator, Medusa).</summary>
         HuntAbl = 2,
+
+        /// <summary>Suppress enemy air defence around the focus: anti-radiation sortie.</summary>
+        Sead = 3,
+
+        /// <summary>Strike the objective itself: OCA on an enemy base, SEIZE a neutral one, STRIKE anything else.</summary>
+        Strike = 4,
+
+        /// <summary>Combat air patrol: intercept enemy aircraft around the focus.</summary>
+        Cap = 5,
+
+        /// <summary>Defensive counter-air: screen a friendly base or force against enemy aircraft.</summary>
+        Dca = 6,
     }
 
     /// <summary>What one standard loadout of an aircraft carries, counted by role.</summary>
@@ -43,11 +59,17 @@ namespace NoCampaign.Commander
         /// <summary>Air-to-air missiles with a beyond-visual-range reach (radar/ARH).</summary>
         public int LongA2ACount;
 
+        /// <summary>Anti-radiation missiles (ARAD) for a SEAD sortie.</summary>
+        public int AntiRadarCount;
+
         /// <summary>Sum of anti-surface effectiveness times rounds, for ranking ground-attack loadouts.</summary>
         public float GroundAttackPower;
 
         /// <summary>Sum of anti-air effectiveness times rounds, for ranking air-to-air loadouts.</summary>
         public float A2APower;
+
+        /// <summary>Sum of anti-radar effectiveness times rounds, for ranking SEAD loadouts.</summary>
+        public float AntiRadarPower;
     }
 
     /// <summary>One aircraft type the faction could launch, with its usable standard loadouts.</summary>
@@ -131,6 +153,13 @@ namespace NoCampaign.Commander
                     return loadout.GroundAttackCount > 0;
                 case FlightTaskKind.HuntAbl:
                     return loadout.ShortA2ACount > 0 && loadout.LongA2ACount > 0;
+                case FlightTaskKind.Sead:
+                    return loadout.AntiRadarCount > 0;
+                case FlightTaskKind.Strike:
+                    return loadout.GroundAttackCount > 0;
+                case FlightTaskKind.Cap:
+                case FlightTaskKind.Dca:
+                    return loadout.ShortA2ACount + loadout.LongA2ACount > 0;
                 default:
                     return false;
             }
@@ -194,6 +223,15 @@ namespace NoCampaign.Commander
                     return cheap + loadout.GroundAttackPower * 0.05f;
                 case FlightTaskKind.HuntAbl:
                     return cheap + loadout.A2APower * 0.05f;
+                case FlightTaskKind.Sead:
+                    return cheap + loadout.AntiRadarPower * 0.05f;
+                case FlightTaskKind.Strike:
+                    return cheap + loadout.GroundAttackPower * 0.05f;
+                case FlightTaskKind.Cap:
+                    // A CAP fighter wants reach: longer missiles count a little more.
+                    return cheap + (loadout.A2APower + loadout.LongA2ACount * 0.5f) * 0.05f;
+                case FlightTaskKind.Dca:
+                    return cheap + loadout.A2APower * 0.05f;
                 default:
                     return cheap;
             }
@@ -216,6 +254,13 @@ namespace NoCampaign.Commander
                     return "ground attack x" + loadout.GroundAttackCount;
                 case FlightTaskKind.HuntAbl:
                     return "A2A short x" + loadout.ShortA2ACount + ", long x" + loadout.LongA2ACount;
+                case FlightTaskKind.Sead:
+                    return "anti-radar x" + loadout.AntiRadarCount;
+                case FlightTaskKind.Strike:
+                    return "strike ordnance x" + loadout.GroundAttackCount;
+                case FlightTaskKind.Cap:
+                case FlightTaskKind.Dca:
+                    return "A2A x" + (loadout.ShortA2ACount + loadout.LongA2ACount);
                 default:
                     return string.Empty;
             }
