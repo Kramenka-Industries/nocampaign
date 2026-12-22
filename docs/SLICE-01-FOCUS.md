@@ -45,7 +45,7 @@ New files under `Source/Commander/`.
 - `FocusDecision { Focus Focus; bool Changed; IReadOnlyList<FocusCandidate> Ranked; }`
 
 `CommanderTuning.cs` — plain fields with defaults, filled from config:
-- `HoldSeconds = 60`, `SwapMargin = 1.25`
+- `PlanSeconds = 1200` (superseded the original 60 s hold / 1.25 swap margin; see DECISIONS D-021)
 - objective type weights: CaptureAirbase 1.0, DestroyUnits 0.9, ReachUnits 0.7, ReachWaypoints 0.6,
   SpotUnit 0.5, others below 0.2 or excluded (no position → excluded)
 - `DefaultRadius = 4000`, `AlertRadius = 8000`, `DistanceFalloff = 60000`
@@ -70,6 +70,9 @@ Selection: highest score wins. The incumbent keeps its place while it still exis
 `now − PreviousSince < HoldSeconds` or `best.Score ≤ previous.Score × SwapMargin`. If the incumbent's
 objective completes or disappears, the next best is chosen immediately (the hold does not apply).
 
+*(Superseded by the grand plan, DECISIONS D-021: the focus is pinned to the plan's target for 20 minutes
+(`PlanSeconds`) and the hold/swap rule above no longer applies.)*
+
 ## 2. Service and glue
 
 `Source/Commander/CommanderService.cs`
@@ -91,7 +94,7 @@ objective completes or disappears, the next best is chosen immediately (the hold
 
 `Source/Commander/CommanderConfig.cs` — BepInEx config bindings (new config file section for this plugin):
 `Enabled` (true), `AiTargetBias` (0..1, default 0.6; 0 disables the AI change), `AnnounceInChat` (true),
-`SyncFocus` (true), `ShowOnMap` (true), `HoldSeconds` (60), `SwapMargin` (1.25), `DebugLog` (false).
+`SyncFocus` (true), `ShowOnMap` (true), `PlanMinutes` (20), `DebugLog` (false).
 With `Enabled` off nothing ticks, no patch acts, no overlay, no chat, no sync.
 
 ## 3. AI bias
@@ -244,7 +247,7 @@ client and tests: `Protocol` (2), `Kind`, `Revision` (0 = the faction has no foc
 | --- | --- | --- |
 | R1 | A focus message reaches a peer that has not registered it: Mirage charges error points and disconnects the player when the bucket runs dry | Server only ever sends to peers recorded by the `/nocampaign` handshake, never `SendToAll`; the peer set is wiped on session/mission change and pruned of disconnected players before each send. Verified by a vanilla-client check |
 | R2 | `CombatAI.ChooseHQTarget` or `AnalyzeTarget` changes in a game update, or the static scoring races with the game's own candidate cache | Patch is a guarded postfix that never mutates `CombatAI`'s static candidate list and always falls back to the game's answer; re-check with `just inspect` after game updates |
-| R3 | Focus flapping makes the AI oscillate and the map flicker | Hold time plus swap margin, re-evaluate on a 5 s timer, immediate change only when the incumbent completed |
+| R3 | Focus flapping makes the AI oscillate and the map flicker | The grand plan (D-021): the focus is pinned to the plan's target for 20 minutes, a finished target replaced at once |
 | R4 | Overlay text needs a game font asset; loading TMP fonts from mods breaks | Clone an existing `TextMeshProUGUI` on the map and clear it; never load a font asset from disk |
 | R5 | Message id collision: the id is a 16-bit hash of the message type's full name, so another mod could register the same id | `MessagePacker.RegisterMessage<T>()` throws `ArgumentException` on a collision between different types; catch it, log it and leave sync off for that session. Serializer delegates are installed before registration so a throw leaves nothing half-installed |
 | R6 | Reading the tracking database while the game edits it (same frame on the server) | Gather inputs on the main thread inside the tick only; copy the few values out; never hold `TrackingInfo` across ticks |
@@ -261,6 +264,5 @@ client and tests: `Protocol` (2), `Kind`, `Revision` (0 = the faction has no foc
 | Commander | `Announce in chat` | true | Server chat line on focus change |
 | Commander | `Sync focus` | true | Send the focus to modded clients over the game connection |
 | Commander | `Show on map` | true | Draw the ring and label |
-| Commander | `Hold seconds` | 60 | Minimum time before the focus may change |
-| Commander | `Swap margin` | 1.25 | How much better a challenger must be |
+| Commander | `Plan minutes` | 20 | How long the grand plan is kept before review |
 | Commander | `Debug logging` | false | Log candidate scoring and AI swaps |
