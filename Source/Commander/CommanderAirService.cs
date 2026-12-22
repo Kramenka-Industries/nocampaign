@@ -103,7 +103,7 @@ namespace NoCampaign.Commander
             public List<LoadoutRef> Loadouts = new List<LoadoutRef>();
         }
 
-        private struct FlightTask
+        internal struct FlightTask
         {
             public FlightTaskKind Kind;
             public MapPos Position;
@@ -211,7 +211,7 @@ namespace NoCampaign.Commander
         /// The highest-scoring actionable task on the focus: SCOUT, TBM or ABL from the preparations, SEAD, strike,
         /// CAP or DCA from the subtasks.
         /// </summary>
-        private static bool PickTask(Focus focus, out FlightTask best)
+        internal static bool PickTask(Focus focus, out FlightTask best)
         {
             best = default(FlightTask);
             bool found = false;
@@ -766,7 +766,7 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>Counts what a loadout carries by role, from the weapon mounts' own data.</summary>
-        private static AirLoadoutOption Describe(Loadout loadout, int index, string name)
+        internal static AirLoadoutOption Describe(Loadout loadout, int index, string name)
         {
             var option = new AirLoadoutOption();
             option.Index = index;

@@ -700,3 +700,28 @@ the reason names both (`anti-radar x2, jammer x1`).
 
 **Consequences.** An aircraft with only ARAD or only a jammer no longer flies SEAD; the cheapest aircraft with
 both is sent. The game's own `AttackMode.Jammer` handles the jamming once the flight is on a radar target.
+
+---
+
+## D-030 Spawn weighting: plan base order and task-fitting airframes for the faction's own AI deployments
+
+**Date:** 2026-12-22
+
+**Context.** The game's `FactionHQ.DeployAIAircraft` shuffles `Encyclopedia.i.aircraft` and spawns the first
+airframe with supply above the reserve threshold, with a random standard loadout, from the first base
+`SortAirbases` ranks by closeness. The commander's grand plan (attack-line base, anchor base) and its current
+task had no effect on what the HQ itself puts in the air.
+
+**Decision.** `CommanderSpawnPatch` (config `Commander → Spawn weighting`, default on):
+- postfix `FactionHQ.SortAirbases`: boost the plan's attack-line base priority ×1.6 and the anchor base ×1.3
+  (floor 1 when the game scored 0), re-sort;
+- prefix `FactionHQ.DeployAIAircraft`: with a free AI slot (the game's own limit arithmetic, computed from the
+  private `activeAIAircraft` count) and an actionable task on the focus, the commander deploys one aircraft
+  itself: an in-stock airframe with a standard loadout that fits the task (`CommanderAirModel.Fits`, never a
+  cargo loadout, `AllowedByHQ` respected, default loadout as a fallback), at the first base in the plan order
+  that `CanSpawnAircraft`. When it spawned one it returns false to skip the game's random pick; otherwise the
+  game's own deployment runs unchanged.
+
+**Consequences.** With the commander on, the HQ's AI aircraft come from the plan's base and fit the current
+task; with the weighting off, or any error, nothing changes. `DeployVehicles`, depots and factories are not
+weighted. The hooks are applied by name: a renamed game method logs once and turns that part off.

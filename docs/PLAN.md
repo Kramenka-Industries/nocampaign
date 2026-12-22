@@ -10,7 +10,8 @@ players) is implemented and waiting for its in-game checks. Decisions behind the
 | Savegame capture, restore, save/load tabs, delete button | done (`Source/SaveGame*.cs`) |
 | AI commander: focus selection, AI bias, map display, chat line, sync | slice 1 implemented, in-game checks pending — [SLICE-01-FOCUS.md](SLICE-01-FOCUS.md) |
 | Flight tasking: Scout, TBM hunt, ABL hunt, SEAD, Strike, CAP, DCA flights | slice 2, increments 1-2 done — [FLIGHT_TASKING.md](FLIGHT_TASKING.md) |
-| Spawn weighting (which base and airframe the HQ deploys) | slice 2, next |
+| Spawn weighting (base order and airframe fit for the HQ's own deployments) | slice 2, done |
+| 3D HUD callout, ranked-alternatives debug view | slice 2, optional polish |
 | Campaign layer: inter-mission state, objective generation, escalation | later |
 | Player tasking and requests | later |
 

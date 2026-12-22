@@ -23,6 +23,31 @@ namespace NoCampaign.Tests
             AStrikeNeedsStrikeOrdnance();
             CapAndDcaGoToAnAirToAirFighter();
             CapPrefersTheLongerReach();
+            AFullFleetFitsEveryTask();
+        }
+
+        private static void AFullFleetFitsEveryTask()
+        {
+            // One aircraft type that can do everything: every task the spawn weighting asks for gets a loadout.
+            var fighter = Aircraft("multirole", 120f,
+                Loadout(0, scanner: 2, shortA2A: 2, longA2A: 2, groundAttack: 4, antiRadar: 2, jammer: 1));
+            var options = new List<AircraftOption> { fighter };
+
+            foreach (FlightTaskKind kind in new[]
+                     {
+                         FlightTaskKind.Scout, FlightTaskKind.HuntTbm, FlightTaskKind.HuntAbl,
+                         FlightTaskKind.Sead, FlightTaskKind.Strike, FlightTaskKind.Cap, FlightTaskKind.Dca,
+                     })
+            {
+                Program.Check(CommanderAirModel.AircraftFits(kind, fighter), "a multirole loadout fits " + kind);
+                Program.Check(CommanderAirModel.Choose(kind, options) != null, "a choice exists for " + kind);
+            }
+
+            // The same fleet without the jammer still fits everything except SEAD.
+            var noJammer = Aircraft("nojam", 100f,
+                Loadout(0, scanner: 2, shortA2A: 2, longA2A: 2, groundAttack: 4, antiRadar: 2));
+            Program.Check(!CommanderAirModel.AircraftFits(FlightTaskKind.Sead, noJammer), "SEAD needs the jammer too");
+            Program.Check(CommanderAirModel.AircraftFits(FlightTaskKind.HuntAbl, noJammer), "ABL does not need a jammer");
         }
 
         private static void ASeadSortieNeedsAntiRadarAndAJammer()

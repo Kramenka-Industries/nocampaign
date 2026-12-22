@@ -90,10 +90,30 @@ Every hook is installed by name (`CommanderFlightPatches.Apply`), so a game upda
 logs once and leaves that part of the AI alone. Recon missiles are fired from the server with
 `WeaponStation.LaunchMount` (the same call `WeaponManager.Fire` uses for AI aircraft).
 
+## Spawn weighting (the faction's own AI deployments)
+
+The game's `FactionHQ.DeployAIAircraft` otherwise picks a random airframe and a random standard loadout from
+the first base that can take it, and `SortAirbases` orders bases by closeness alone. Two guarded hooks make
+those follow the commander (`CommanderSpawnPatch`, hook `Commander → Spawn weighting`, on by default):
+
+- **`FactionHQ.SortAirbases` (postfix)**: the grand plan's **attack-line base** has its priority boosted ×1.6,
+  the **anchor base** ×1.3 (0 priority gets a floor of 1 so they still lead), and the list is re-sorted, so the
+  HQ's deployments go from the plan's base first.
+- **`FactionHQ.DeployAIAircraft` (prefix)**: when there is a free AI slot and an actionable task on the focus,
+  the commander deploys **one** aircraft that fits that task itself — the cheapest airframe in stock (above the
+  game's reserve threshold) with a standard loadout that fits (never a cargo loadout; `AllowedByHQ`
+  respected; the default loadout if no standard one fits) at the first base in the plan order that can take
+  it. If that cannot be done the tick is handed back to the game's own random pick unchanged.
+
+Any error, a missing method, no focus or no plan leaves the game exactly as it was; with `Spawn weighting`
+off nothing is touched.
+
 ## Limits and what is next
 
 - One flight per task kind at a time, three flights per faction, 90 s cooldown per kind; 15 min per flight.
 - A CAP flight's area is where its target aircraft was when it launched; it does not follow the aircraft.
-- The focus bias (slice 1) is still the only thing guiding the rest of the game's own AI.
+- The focus bias (slice 1) is still the only thing guiding the rest of the game's own AI. Spawn weighting
+  steers the faction's own deployments toward the top task; it does not take over `DeployVehicles`, depots or
+  factories.
 - A flight is not shown as its own map marker; the task it works (SCOUT/TBM/ABL cyan ring) is already on the map.
 - No fuel or rearm cycle beyond the game's own: the flight returns and lands when it expires.

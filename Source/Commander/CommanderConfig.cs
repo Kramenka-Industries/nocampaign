@@ -15,6 +15,7 @@ namespace NoCampaign.Commander
         public readonly ConfigEntry<bool> ShowOnMap;
         public readonly ConfigEntry<float> PlanMinutes;
         public readonly ConfigEntry<float> GraceMinutes;
+        public readonly ConfigEntry<bool> SpawnWeighting;
         public readonly ConfigEntry<bool> DebugLog;
 
         public CommanderConfig(ConfigFile config)
@@ -33,6 +34,8 @@ namespace NoCampaign.Commander
                 "How long the grand plan (which objective to take first, the attack line, the base held) is kept before review.");
             GraceMinutes = config.Bind(Section, "Grace minutes", 5f,
                 "Mission time before the commander first plans and commands, so the battlefield develops first. 0 turns the grace period off.");
+            SpawnWeighting = config.Bind(Section, "Spawn weighting", true,
+                "Let the commander's plan steer the faction's own AI aircraft deployments (base order and airframe fit).");
             DebugLog = config.Bind(Section, "Debug logging", false,
                 "Log candidate scoring and the AI targets the commander swapped.");
         }

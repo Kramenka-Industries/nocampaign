@@ -54,6 +54,9 @@ commander that picks a priority focus for each faction and tells the players wha
   Mk.II recon missiles to scout, a ground-attack Brawler/Chicane for TBM launchers, a Revoker/Vortex/
   Ifrit with short and long range A2A for enemy airborne lasers), from the nearest airbase, and keeps
   it on that task. See [docs/FLIGHT_TASKING.md](docs/FLIGHT_TASKING.md).
+- **The HQ's own spawns follow the plan.** The faction's AI aircraft are deployed from the plan's
+  attack-line base first, and the airframe and loadout fit the current task (SEAD with anti-radar and a
+  jammer, strike with ground-attack ordnance, air-to-air for CAP/DCA, recon for a scout).
 - **Escalation aware.** The commander reads the mission's escalation score and its tactical and
   strategic thresholds. Before the strategic threshold it keeps five preparations up (cyan rings and
   codes): `AD` cover a key location with our own air defence, `DEAD` kill enemy air defence in the
@@ -84,6 +87,7 @@ Commander settings live in the plugin's config file under `Commander`:
 | `Show on map` | true | Draw the ring and label |
 | `Plan minutes` | 20 | How long the grand plan is kept before review |
 | `Grace minutes` | 5 | Mission time before the commander first plans and commands (0 = off) |
+| `Spawn weighting` | true | Steer the faction's AI aircraft deployments by the plan (base order, airframe fit) |
 | `Debug logging` | false | Log candidate scoring and AI target swaps |
 
 The design and its limits are in [docs/SLICE-01-FOCUS.md](docs/SLICE-01-FOCUS.md); the decision
