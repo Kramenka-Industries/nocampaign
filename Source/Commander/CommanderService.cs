@@ -23,6 +23,9 @@ namespace NoCampaign.Commander
         /// <summary>How often the server resends the current focus to modded clients, so a late or lost message recovers.</summary>
         public const float HeartbeatSeconds = 10f;
 
+        /// <summary>At most one preparation chat line per faction this often, so churning preparations do not spam chat.</summary>
+        public const float PrepChatCooldownSeconds = 60f;
+
         private static readonly Dictionary<FactionHQ, Focus> FocusByHq = new Dictionary<FactionHQ, Focus>();
         private static readonly Dictionary<FactionHQ, float> SinceByHq = new Dictionary<FactionHQ, float>();
         private static readonly List<ObjectiveInput> objectives = new List<ObjectiveInput>();
@@ -42,6 +45,7 @@ namespace NoCampaign.Commander
         private static float nextEvaluate;
         private static float nextHeartbeat;
         private static bool loggedError;
+        private static float nextPrepChat;
         private static FactionHQ lastLocalHq;
         private static bool lastLocalHqKnown;
         private static string localFactionName = string.Empty;
@@ -102,6 +106,7 @@ namespace NoCampaign.Commander
             lastMission = null;
             nextEvaluate = 0f;
             nextHeartbeat = 0f;
+            nextPrepChat = 0f;
             revision = 0;
             loggedError = false;
             lastLocalHq = null;
@@ -288,10 +293,12 @@ namespace NoCampaign.Commander
 
                     FocusByHq[hq] = decision.Focus;
                     bool subtasksChanged = SubtasksDiffer(previous, decision.Focus);
-                    if (decision.Changed || subtasksChanged)
+                    bool prepChanged = PrepDiffer(previous, decision.Focus);
+                    bool strategicChanged = StrategicChanged(previous, decision.Focus);
+                    if (decision.Changed || subtasksChanged || prepChanged || strategicChanged)
                     {
                         if (decision.Changed) SinceByHq[hq] = now;
-                        Announce(hq, decision, decision.Changed);
+                        Announce(hq, decision, decision.Changed, prepChanged, strategicChanged, now);
                     }
                 }
             }
@@ -305,7 +312,8 @@ namespace NoCampaign.Commander
             }
         }
 
-        private static void Announce(FactionHQ hq, FocusDecision decision, bool chatLine)
+        private static void Announce(FactionHQ hq, FocusDecision decision, bool focusChanged, bool prepChanged,
+            bool strategicChanged, float now)
         {
             Focus focus = decision.Focus;
             CommanderFocusState state = null;
@@ -320,17 +328,126 @@ namespace NoCampaign.Commander
                 state = StateFor(hq);
                 Debug.Log("[NoCampaign] Commander " + hq.faction.factionName + ": priority " + focus.Label +
                     " (" + focus.Kind + ", score " + focus.Score.ToString("0.000") + ", " + focus.Reason + ")" +
-                    Factors(focus) + " intel=" + IntelText(focus) + Subtasks(focus));
+                    Factors(focus) + " intel=" + IntelText(focus) + EscalationText(focus) +
+                    Subtasks(focus) + PreparationText(focus));
 
-                if (chatLine && Config.AnnounceInChat.Value)
+                if (Config.AnnounceInChat.Value)
                 {
-                    AnnounceInChat(hq, focus);
+                    if (focusChanged)
+                    {
+                        AnnounceInChat(hq, focus);
+                    }
+                    else if (prepChanged && now >= nextPrepChat)
+                    {
+                        nextPrepChat = now + PrepChatCooldownSeconds;
+                        AnnounceLine(hq, PrepLine(FactionName(hq), focus));
+                    }
+
+                    if (strategicChanged && focus.Escalation != null && focus.Escalation.StrategicReached)
+                    {
+                        AnnounceLine(hq, "COMMAND (" + FactionName(hq) + "): strategic escalation - nuclear release");
+                    }
                 }
             }
 
             if (Config.SyncFocus.Value)
             {
                 CommanderNet.SendToHq(hq, state);
+            }
+        }
+
+        private static string EscalationText(Focus focus)
+        {
+            EscalationInput escalation = focus.Escalation;
+            if (escalation == null) return string.Empty;
+            string phase = escalation.StrategicReached
+                ? "strategic"
+                : escalation.TacticalReached ? "tactical" : "below tactical";
+            return " escalation=" + phase + "(" + escalation.Score.ToString("0") + "/" + escalation.StrategicThreshold.ToString("0") + ")";
+        }
+
+        private static string PreparationText(Focus focus)
+        {
+            if (focus.Preparation.Count == 0) return string.Empty;
+            var builder = new System.Text.StringBuilder();
+            builder.Append(" prep=[");
+            for (int i = 0; i < focus.Preparation.Count; i++)
+            {
+                if (i > 0) builder.Append(", ");
+                builder.Append(focus.Preparation[i].Code).Append(' ').Append(focus.Preparation[i].Label);
+            }
+
+            return builder.Append(']').ToString();
+        }
+
+        private static bool PrepDiffer(Focus left, Focus right)
+        {
+            int leftCount = left == null ? 0 : left.Preparation.Count;
+            int rightCount = right == null ? 0 : right.Preparation.Count;
+            if (leftCount != rightCount) return true;
+            for (int i = 0; i < leftCount; i++)
+            {
+                PrepTask a = left.Preparation[i];
+                PrepTask b = right.Preparation[i];
+                if (a.Kind != b.Kind || a.Code != b.Code || a.Label != b.Label ||
+                    a.Position.East != b.Position.East || a.Position.North != b.Position.North ||
+                    a.Radius != b.Radius || a.UnitId != b.UnitId) return true;
+            }
+
+            return false;
+        }
+
+        private static bool StrategicChanged(Focus left, Focus right)
+        {
+            bool before = left != null && left.Escalation != null && left.Escalation.StrategicReached;
+            bool after = right != null && right.Escalation != null && right.Escalation.StrategicReached;
+            return before != after;
+        }
+
+        /// <summary>The chat line naming the preparations, or null when there are none.</summary>
+        private static string PrepLine(string faction, Focus focus)
+        {
+            if (focus.Preparation.Count == 0) return null;
+            var builder = new System.Text.StringBuilder();
+            builder.Append("COMMAND (").Append(faction).Append("): prep ");
+            for (int i = 0; i < focus.Preparation.Count; i++)
+            {
+                if (i > 0) builder.Append("; ");
+                builder.Append(focus.Preparation[i].Code).Append(' ').Append(focus.Preparation[i].Label);
+            }
+
+            return builder.ToString();
+        }
+
+        /// <summary>Sends one line to the faction's own players and to spectators.</summary>
+        private static void AnnounceLine(FactionHQ hq, string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            if (!NetworkManagerNuclearOption.IsLoaded) return;
+            NetworkManagerNuclearOption manager = NetworkManagerNuclearOption.i;
+            if (manager == null || manager.Server == null || !manager.Server.Active) return;
+
+            ChatManager chat = NetworkSceneSingleton<ChatManager>.i;
+            if (chat == null) return;
+
+            IReadOnlyList<INetworkPlayer> players = manager.Server.AuthenticatedPlayers;
+            for (int i = 0; i < players.Count; i++)
+            {
+                INetworkPlayer networkPlayer = players[i];
+                if (networkPlayer == null || !networkPlayer.IsConnected) continue;
+                if (!ShouldHear(networkPlayer, hq)) continue;
+                try
+                {
+                    chat.RpcTargetServerMessage(networkPlayer, message, false);
+                }
+                catch (Exception exception)
+                {
+                    if (!loggedError)
+                    {
+                        loggedError = true;
+                        Debug.LogWarning("[NoCampaign] Commander chat line failed: " + exception.Message);
+                    }
+                }
             }
         }
 
@@ -401,6 +518,7 @@ namespace NoCampaign.Commander
             string faction = FactionName(hq);
             string message = "COMMAND (" + faction + "): priority " + focus.Label + " - " + focus.Reason;
             string tasks = TasksLine(faction, focus);
+            string prep = PrepLine(faction, focus);
 
             IReadOnlyList<INetworkPlayer> players = manager.Server.AuthenticatedPlayers;
             for (int i = 0; i < players.Count; i++)
@@ -412,6 +530,7 @@ namespace NoCampaign.Commander
                 {
                     chat.RpcTargetServerMessage(networkPlayer, message, false);
                     if (tasks != null) chat.RpcTargetServerMessage(networkPlayer, tasks, false);
+                    if (prep != null) chat.RpcTargetServerMessage(networkPlayer, prep, false);
                 }
                 catch (Exception exception)
                 {
@@ -472,11 +591,83 @@ namespace NoCampaign.Commander
             inputs.PreviousSince = since;
             inputs.FreeAiSlots = FreeAiSlots(hq);
 
+            inputs.Escalation = ReadEscalation();
+
             GatherAirbases(hq, inputs);
             GatherOwnForces(hq, inputs);
+            GatherOwnAirDefence(hq, inputs);
             GatherEnemies(hq, inputs, inputs.Now);
             GatherObjectives(hq, inputs);
             return inputs;
+        }
+
+        /// <summary>The escalation state: the score against the mission's nuclear release thresholds.</summary>
+        private static EscalationInput ReadEscalation()
+        {
+            var escalation = new EscalationInput();
+            try
+            {
+                MissionManager manager = NetworkSceneSingleton<MissionManager>.i;
+                if (manager != null)
+                {
+                    escalation.Score = manager.currentEscalation;
+                    escalation.TacticalThreshold = manager.tacticalThreshold;
+                    escalation.StrategicThreshold = manager.strategicThreshold;
+                }
+
+                Mission mission = MissionManager.CurrentMission;
+                if (mission != null && mission.missionSettings != null)
+                {
+                    if (escalation.TacticalThreshold <= 0f)
+                    {
+                        escalation.TacticalThreshold = mission.missionSettings.nuclearEscalationThreshold;
+                    }
+
+                    if (escalation.StrategicThreshold <= 0f)
+                    {
+                        escalation.StrategicThreshold = mission.missionSettings.strategicEscalationThreshold;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            return escalation;
+        }
+
+        /// <summary>Our own surface air-defence units: the Boltstrikes, StratoLance launchers and any other SAM.</summary>
+        private static void GatherOwnAirDefence(FactionHQ hq, CommanderInputs inputs)
+        {
+            foreach (GroundVehicle vehicle in hq.GetActiveGroundVehicles())
+            {
+                if (vehicle == null || vehicle.disabled || vehicle.definition == null) continue;
+                if (vehicle.definition.roleIdentity.antiAir < 0.2f) continue;
+                var unit = new OwnAirDefenceInput();
+                unit.Name = DisplayName(vehicle);
+                GlobalPosition position = vehicle.GlobalPosition();
+                unit.Position = new MapPos(position.x, position.z);
+                inputs.OwnAirDefence.Add(unit);
+            }
+
+            foreach (Unit unit in UnitRegistry.allUnits)
+            {
+                var ship = unit as Ship;
+                if (ship == null || ship.disabled || ship.NetworkHQ != hq || ship.definition == null) continue;
+                if (ship.definition.roleIdentity.antiAir < 0.2f) continue;
+                var own = new OwnAirDefenceInput();
+                own.Name = DisplayName(ship);
+                GlobalPosition position = ship.GlobalPosition();
+                own.Position = new MapPos(position.x, position.z);
+                inputs.OwnAirDefence.Add(own);
+            }
+        }
+
+        /// <summary>The unit's definition name when there is one ("T9K41 Boltstrike"), else its instance name.</summary>
+        private static string DisplayName(Unit unit)
+        {
+            if (unit.definition != null && !string.IsNullOrEmpty(unit.definition.unitName)) return unit.definition.unitName;
+            return unit.unitName ?? string.Empty;
         }
 
         private static void GatherObjectives(FactionHQ hq, CommanderInputs inputs)
@@ -612,6 +803,7 @@ namespace NoCampaign.Commander
                 contact.Position = new MapPos(position.x, position.z);
                 contact.StrategicPriority = info.GetStrategicPriority();
                 contact.Class = Classify(unit);
+                contact.Name = DisplayName(unit);
                 contact.AgeSeconds = age;
                 inputs.Enemies.Add(contact);
 
@@ -660,16 +852,21 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>
-        /// What an enemy contact is for tasking. Aircraft are always air, never air defence: SEAD/DEAD targets only
-        /// surface air defence (a ground vehicle or building with an anti-air role). Ships stay ships.
+        /// What an enemy contact is for tasking. Aircraft are never air defence: SEAD/DEAD targets only surface air
+        /// defence. An aircraft carrying an energy (laser) weapon is an airborne laser; a ground vehicle carrying a
+        /// TBM is a launcher. Ships stay ships.
         /// </summary>
         private static EnemyClass Classify(Unit unit)
         {
-            if (unit is Aircraft) return EnemyClass.Air;
+            if (unit is Aircraft)
+            {
+                return HasEnergyWeapon(unit) ? EnemyClass.LaserAir : EnemyClass.Air;
+            }
 
             float antiAir = unit.definition != null ? unit.definition.roleIdentity.antiAir : 0f;
             if (unit is GroundVehicle)
             {
+                if (IsTbmLauncher(unit)) return EnemyClass.TbmLauncher;
                 return antiAir >= 0.2f ? EnemyClass.AirDefence : EnemyClass.Ground;
             }
 
@@ -680,6 +877,43 @@ namespace NoCampaign.Commander
 
             if (unit is Ship) return EnemyClass.Ship;
             return EnemyClass.Other;
+        }
+
+        /// <summary>True for an aircraft carrying an energy (laser) weapon: a Mercator or Medusa laser defence plane.</summary>
+        private static bool HasEnergyWeapon(Unit unit)
+        {
+            List<WeaponStation> stations = unit.weaponStations;
+            if (stations == null) return false;
+            for (int i = 0; i < stations.Count; i++)
+            {
+                WeaponStation station = stations[i];
+                if (station == null || station.WeaponInfo == null) continue;
+                if (station.WeaponInfo.energy) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>True for a ground vehicle carrying a tactical ballistic missile launcher (a Piledriver TBM truck).</summary>
+        private static bool IsTbmLauncher(Unit unit)
+        {
+            string name = DisplayName(unit);
+            if (name.IndexOf("TBM", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            List<WeaponStation> stations = unit.weaponStations;
+            if (stations == null) return false;
+            for (int i = 0; i < stations.Count; i++)
+            {
+                WeaponStation station = stations[i];
+                if (station == null || station.WeaponInfo == null) continue;
+                string weapon = station.WeaponInfo.weaponName ?? string.Empty;
+                if (weapon.IndexOf("TBM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    weapon.IndexOf("Piledriver", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void GatherOwnForces(FactionHQ hq, CommanderInputs inputs)
@@ -773,6 +1007,16 @@ namespace NoCampaign.Commander
             {
                 CommanderSubtaskState a = left.Subtasks[i];
                 CommanderSubtaskState b = right.Subtasks[i];
+                if (a.Kind != b.Kind || a.Code != b.Code || a.Label != b.Label || a.X != b.X || a.Z != b.Z ||
+                    a.Radius != b.Radius || a.UnitId != b.UnitId) return false;
+            }
+
+            if (left.StrategicReached != right.StrategicReached) return false;
+            if (left.Preparation.Count != right.Preparation.Count) return false;
+            for (int i = 0; i < left.Preparation.Count; i++)
+            {
+                CommanderPrepState a = left.Preparation[i];
+                CommanderPrepState b = right.Preparation[i];
                 if (a.Kind != b.Kind || a.Code != b.Code || a.Label != b.Label || a.X != b.X || a.Z != b.Z ||
                     a.Radius != b.Radius || a.UnitId != b.UnitId) return false;
             }

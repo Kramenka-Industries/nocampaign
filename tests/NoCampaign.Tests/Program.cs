@@ -14,6 +14,7 @@ namespace NoCampaign.Tests
         {
             Run("focus model", CommanderFocusTests.Run);
             Run("subtasks", CommanderSubtaskTests.Run);
+            Run("preparations", CommanderPrepTests.Run);
             Run("focus state", CommanderFocusStateTests.Run);
 
             Console.WriteLine();

@@ -42,6 +42,48 @@ namespace NoCampaign.Commander
         Scout = 7,
     }
 
+    /// <summary>The five pre-strategic preparations a high command looks after before nuclear release.</summary>
+    public enum PrepKind : byte
+    {
+        /// <summary>Cover a key location with our own surface air defence (Boltstrike, StratoLance).</summary>
+        AirDefence = 0,
+
+        /// <summary>Destroy enemy air defence so our missiles can reach an important target.</summary>
+        Dead = 1,
+
+        /// <summary>Scout an important target location so it can be targeted.</summary>
+        Scout = 2,
+
+        /// <summary>Suppress or destroy enemy airborne-laser aircraft (Mercator, Medusa).</summary>
+        AirborneLaser = 3,
+
+        /// <summary>Locate and destroy enemy land-based tactical ballistic missile launchers.</summary>
+        Tbm = 4,
+    }
+
+    /// <summary>One preparation task, set before the strategic escalation threshold.</summary>
+    public sealed class PrepTask
+    {
+        /// <summary>Stable across ticks while the same subject stays picked.</summary>
+        public string Id = string.Empty;
+
+        public PrepKind Kind;
+
+        /// <summary>Short code shown on the map: AD, DEAD, SCOUT, ABL, TBM.</summary>
+        public string Code = string.Empty;
+
+        /// <summary>What or where, short.</summary>
+        public string Label = string.Empty;
+
+        /// <summary>Why, for the log.</summary>
+        public string Reason = string.Empty;
+
+        public MapPos Position;
+        public float Radius;
+        public uint UnitId;
+        public float Score;
+    }
+
     /// <summary>One of the (at most three) tasks the commander sets to reach the focus.</summary>
     public sealed class Subtask
     {
@@ -142,6 +184,12 @@ namespace NoCampaign.Commander
 
         /// <summary>The tasks set to reach this focus, most important first, at most three.</summary>
         public List<Subtask> Subtasks = new List<Subtask>();
+
+        /// <summary>The pre-strategic preparations, most important first, at most five; empty once the strategic threshold is reached.</summary>
+        public List<PrepTask> Preparation = new List<PrepTask>();
+
+        /// <summary>Where the war stands on escalation, as read this evaluation.</summary>
+        public EscalationInput Escalation;
     }
 
     /// <summary>The model's answer for one evaluation: the focus, whether it changed, and the ranking it came from.</summary>

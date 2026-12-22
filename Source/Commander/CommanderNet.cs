@@ -34,10 +34,23 @@ namespace NoCampaign.Commander
         public string Faction;
         public string Label;
         public string Reason;
+        public byte StrategicReached;
         public CommanderSubtaskMessage[] Subtasks;
+        public CommanderPrepMessage[] Preparation;
     }
 
     internal struct CommanderSubtaskMessage
+    {
+        public byte Kind;
+        public float X;
+        public float Z;
+        public float Radius;
+        public uint UnitId;
+        public string Code;
+        public string Label;
+    }
+
+    internal struct CommanderPrepMessage
     {
         public byte Kind;
         public float X;
@@ -230,6 +243,33 @@ namespace NoCampaign.Commander
             message.UnitId = state.UnitId;
             message.Label = state.Label;
             message.Reason = state.Reason;
+            message.StrategicReached = (byte)(state.StrategicReached ? 1 : 0);
+
+            int prepCount = state.Preparation == null
+                ? 0
+                : state.Preparation.Count > CommanderFocusState.MaxPrep ? CommanderFocusState.MaxPrep : state.Preparation.Count;
+            if (prepCount > 0)
+            {
+                message.Preparation = new CommanderPrepMessage[prepCount];
+                for (int i = 0; i < prepCount; i++)
+                {
+                    CommanderPrepState prep = state.Preparation[i];
+                    var wire = new CommanderPrepMessage();
+                    if (prep != null)
+                    {
+                        wire.Kind = (byte)prep.Kind;
+                        wire.X = prep.X;
+                        wire.Z = prep.Z;
+                        wire.Radius = prep.Radius;
+                        wire.UnitId = prep.UnitId;
+                        wire.Code = prep.Code;
+                        wire.Label = prep.Label;
+                    }
+
+                    message.Preparation[i] = wire;
+                }
+            }
+
             int count = state.Subtasks == null
                 ? 0
                 : state.Subtasks.Count > CommanderFocusState.MaxSubtasks ? CommanderFocusState.MaxSubtasks : state.Subtasks.Count;
@@ -270,6 +310,24 @@ namespace NoCampaign.Commander
             writer.WriteString(message.Faction ?? string.Empty, CommanderFocusState.MaxFaction);
             writer.WriteString(message.Label ?? string.Empty, CommanderFocusState.MaxLabel);
             writer.WriteString(message.Reason ?? string.Empty, CommanderFocusState.MaxReason);
+            writer.WriteByte(message.StrategicReached);
+
+            int prepCount = message.Preparation == null
+                ? 0
+                : message.Preparation.Length > CommanderFocusState.MaxPrep ? CommanderFocusState.MaxPrep : message.Preparation.Length;
+            writer.WriteByte((byte)prepCount);
+            for (int i = 0; i < prepCount; i++)
+            {
+                CommanderPrepMessage prep = message.Preparation[i];
+                writer.WriteByte(prep.Kind);
+                writer.WriteSingle(prep.X);
+                writer.WriteSingle(prep.Z);
+                writer.WriteSingle(prep.Radius);
+                writer.WriteUInt32(prep.UnitId);
+                writer.WriteString(prep.Code ?? string.Empty, CommanderFocusState.MaxCode);
+                writer.WriteString(prep.Label ?? string.Empty, CommanderFocusState.MaxSubtaskLabel);
+            }
+
             int count = message.Subtasks == null
                 ? 0
                 : message.Subtasks.Length > CommanderFocusState.MaxSubtasks ? CommanderFocusState.MaxSubtasks : message.Subtasks.Length;
@@ -301,6 +359,24 @@ namespace NoCampaign.Commander
             message.Faction = reader.ReadString(CommanderFocusState.MaxFaction);
             message.Label = reader.ReadString(CommanderFocusState.MaxLabel);
             message.Reason = reader.ReadString(CommanderFocusState.MaxReason);
+            message.StrategicReached = reader.ReadByte();
+
+            int prepCount = reader.ReadByte();
+            if (prepCount > CommanderFocusState.MaxPrep) prepCount = CommanderFocusState.MaxPrep;
+            message.Preparation = new CommanderPrepMessage[prepCount];
+            for (int i = 0; i < prepCount; i++)
+            {
+                var prep = new CommanderPrepMessage();
+                prep.Kind = reader.ReadByte();
+                prep.X = reader.ReadSingle();
+                prep.Z = reader.ReadSingle();
+                prep.Radius = reader.ReadSingle();
+                prep.UnitId = reader.ReadUInt32();
+                prep.Code = reader.ReadString(CommanderFocusState.MaxCode);
+                prep.Label = reader.ReadString(CommanderFocusState.MaxSubtaskLabel);
+                message.Preparation[i] = prep;
+            }
+
             int count = reader.ReadByte();
             if (count > CommanderFocusState.MaxSubtasks) count = CommanderFocusState.MaxSubtasks;
             message.Subtasks = new CommanderSubtaskMessage[count];
@@ -359,6 +435,24 @@ namespace NoCampaign.Commander
                     subtask.Code = wire.Code ?? string.Empty;
                     subtask.Label = wire.Label ?? string.Empty;
                     state.Subtasks.Add(subtask);
+                }
+            }
+
+            state.StrategicReached = message.StrategicReached != 0;
+            if (message.Preparation != null)
+            {
+                for (int i = 0; i < message.Preparation.Length && state.Preparation.Count < CommanderFocusState.MaxPrep; i++)
+                {
+                    CommanderPrepMessage wire = message.Preparation[i];
+                    var prep = new CommanderPrepState();
+                    prep.Kind = (PrepKind)wire.Kind;
+                    prep.X = wire.X;
+                    prep.Z = wire.Z;
+                    prep.Radius = wire.Radius;
+                    prep.UnitId = wire.UnitId;
+                    prep.Code = wire.Code ?? string.Empty;
+                    prep.Label = wire.Label ?? string.Empty;
+                    state.Preparation.Add(prep);
                 }
             }
 

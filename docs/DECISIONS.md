@@ -430,3 +430,36 @@ map's grid labels (`GridLabels.GetGridPosition`) name 1 km squares; neither was 
 near the area, the normal tasks appear. Thresholds (`FreshIntelSeconds` 300, `MaxIntelAgeSeconds` 1800,
 `ScoutRadius` 1500, `IntelFloor` 0.5) are tuning defaults, not config keys yet. The scout itself is stated
 intent only in this slice: no AI flight is yet told to go and look (slice 2).
+
+---
+
+## D-019 Escalation awareness and the five pre-strategic preparations
+
+**Date:** 2026-12-22
+
+**Context.** The game escalates by faction score against `MissionManager.tacticalThreshold` and
+`strategicThreshold`; crossing strategic clears strategic nuclear weapons and the enemy's TBM launchers
+("HLT TBM Launcher", "HLT Nuclear TBM Launcher") open fire automatically. The commander had no idea of any of
+this: it scored objectives and enemies with no notion of the war's escalation state, and its subtasks were
+always the same three focus tasks.
+
+**Decision.**
+- The glue reads the escalation score and both thresholds into `CommanderInputs.Escalation`; the focus logs the
+  phase (`escalation=tactical(50/100)`) and the state sent to clients carries `StrategicReached`.
+- A pure `CommanderPrepModel` builds up to five **preparations** before the strategic threshold, one per kind,
+  ordered by a fixed weight scaled by `1 + 0.5 × progress`: `AD` (cover a key location with our own surface
+  air defence — Boltstrike, StratoLance), `DEAD` (kill fresh enemy air defence near the focus), `SCOUT` (scout
+  an objective square with no fresh intel), `ABL` (kill enemy airborne-laser aircraft) and `TBM` (kill enemy
+  TBM launchers). At or past the strategic threshold the list is cleared and one chat line announces nuclear
+  release.
+- Enemy classification grows two kinds: an aircraft with an energy weapon is `LaserAir` (a Mercator with the
+  laser fit, or a Medusa), a ground vehicle whose name or weapon mentions TBM/Piledriver is `TbmLauncher`. Own
+  surface air-defence units are gathered separately (`OwnAirDefence`) so coverage can be checked: a key
+  location is covered when one of ours is within 25 km.
+- Preparations travel with the focus state (protocol 7), draw as cyan rings with a code label, are logged and
+  announced (`prep` chat line, at most once per 60 s on a prep-only change).
+
+**Consequences.** Before nuclear release the map shows cyan preparation markers next to the amber focus and
+subtasks; after it, they disappear and the release is announced once. Everything is still stated intent:
+the AI does not yet act on `AD`, `ABL` or `TBM` tasks (slice 2 tasking), and the escalation thresholds are
+read per mission, so a mission with no thresholds set simply never reaches the strategic phase.

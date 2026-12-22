@@ -42,7 +42,14 @@ commander that picks a priority focus for each faction and tells the players wha
   defence around it (never aircraft), `CAP` enemy aircraft near it, `CAS` enemy ground near the
   focus or near our own troops, and a `DCA` air screen where it is needed (a threatened base, our
   troops, or the launch base). When the faction has no intel about the target area fresher than 30
-  minutes, it issues no attack: it tasks `SCOUT` on the target grid square instead. Each is a smaller ring
+  minutes, it issues no attack: it tasks `SCOUT` on the target grid square instead.
+- **Escalation aware.** The commander reads the mission's escalation score and its tactical and
+  strategic thresholds. Before the strategic threshold it keeps five preparations up (cyan rings and
+  codes): `AD` cover a key location with our own air defence, `DEAD` kill enemy air defence in the
+  way, `SCOUT` scout an unscouted target square, `ABL` kill enemy airborne-laser aircraft
+  (Mercator, Medusa), and `TBM` kill enemy tactical ballistic missile launchers. Once the strategic
+  threshold is reached, the preparations clear and nuclear release is announced; see
+  [docs/ESCALATION.md](docs/ESCALATION.md). Each is a smaller ring
   and a short code label on the map, named in a second chat line, and logged. See
   [docs/SUBTASKS.md](docs/SUBTASKS.md).
 - **Players hear their own side.** Each focus change is announced in server chat as

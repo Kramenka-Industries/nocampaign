@@ -71,6 +71,12 @@ namespace NoCampaign.Commander
 
         /// <summary>A ship.</summary>
         Ship = 4,
+
+        /// <summary>An aircraft carrying an airborne laser (energy) weapon: a Mercator or Medusa laser defence plane.</summary>
+        LaserAir = 5,
+
+        /// <summary>A ground vehicle carrying a tactical ballistic missile launcher (a Piledriver TBM launcher).</summary>
+        TbmLauncher = 6,
     }
 
     /// <summary>One known enemy contact.</summary>
@@ -80,6 +86,9 @@ namespace NoCampaign.Commander
         public MapPos Position;
         public float StrategicPriority;
         public EnemyClass Class;
+
+        /// <summary>The unit's name when the faction knows it (e.g. "T9K41 Boltstrike"), else empty.</summary>
+        public string Name = string.Empty;
 
         /// <summary>Seconds since the contact was last seen; 0 means just seen.</summary>
         public float AgeSeconds;
@@ -120,6 +129,44 @@ namespace NoCampaign.Commander
         public bool IsGround;
     }
 
+    /// <summary>One of our own surface air-defence units (a Boltstrike, a StratoLance launcher, any SAM).</summary>
+    public sealed class OwnAirDefenceInput
+    {
+        public string Name = string.Empty;
+        public MapPos Position;
+    }
+
+    /// <summary>How the war is escalating: the faction score against the mission's nuclear release thresholds.</summary>
+    public sealed class EscalationInput
+    {
+        public float Score;
+        public float TacticalThreshold;
+        public float StrategicThreshold;
+
+        public bool TacticalReached
+        {
+            get { return TacticalThreshold > 0f && Score >= TacticalThreshold; }
+        }
+
+        public bool StrategicReached
+        {
+            get { return StrategicThreshold > 0f && Score >= StrategicThreshold; }
+        }
+
+        /// <summary>0 at the start, 1 once the strategic threshold is reached; clamped.</summary>
+        public float ProgressToStrategic
+        {
+            get
+            {
+                if (StrategicThreshold <= 0f) return 0f;
+                float progress = Score / StrategicThreshold;
+                if (progress < 0f) return 0f;
+                if (progress > 1f) return 1f;
+                return progress;
+            }
+        }
+    }
+
     /// <summary>Everything one evaluation reads.</summary>
     public sealed class CommanderInputs
     {
@@ -131,6 +178,12 @@ namespace NoCampaign.Commander
 
         /// <summary>Per grid square intel summaries; a square not listed has no intel at all.</summary>
         public List<GridIntelInput> Intel = new List<GridIntelInput>();
+
+        /// <summary>Our own surface air-defence units, for covering key locations.</summary>
+        public List<OwnAirDefenceInput> OwnAirDefence = new List<OwnAirDefenceInput>();
+
+        /// <summary>Escalation state; null means no escalation information (treat as pre-tactical).</summary>
+        public EscalationInput Escalation;
 
         /// <summary>AI aircraft slots the faction has free right now.</summary>
         public int FreeAiSlots;

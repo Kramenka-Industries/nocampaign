@@ -58,6 +58,15 @@ namespace NoCampaign.Commander
         /// </summary>
         public float IntelFloor = 0.5f;
 
+        /// <summary>Radius within which one of our air-defence units is taken to cover a key location, in metres.</summary>
+        public float AirDefenceCoverRadius = 25000f;
+
+        /// <summary>Radius of the ring drawn for an air-defence preparation, in metres.</summary>
+        public float AirDefenceRadius = 10000f;
+
+        /// <summary>How much the approach of the strategic threshold boosts preparation task scores (0 to 1).</summary>
+        public float EscalationBoost = 0.5f;
+
         /// <summary>Intel trust for a contact age in seconds; float.MaxValue (nothing known) gives the floor.</summary>
         public float IntelFactor(float ageSeconds)
         {

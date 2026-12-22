@@ -17,14 +17,27 @@ namespace NoCampaign.Commander
         public uint UnitId;
     }
 
+    /// <summary>One pre-strategic preparation as it is drawn and sent.</summary>
+    public sealed class CommanderPrepState
+    {
+        public PrepKind Kind;
+        public string Code = string.Empty;
+        public string Label = string.Empty;
+        public float X;
+        public float Z;
+        public float Radius;
+        public uint UnitId;
+    }
+
     public sealed class CommanderFocusState
     {
-        /// <summary>6 adds the SCOUT subtask kind.</summary>
-        public const byte CurrentProtocol = 6;
+        /// <summary>7 adds the pre-strategic preparation list.</summary>
+        public const byte CurrentProtocol = 7;
         public const int MaxLabel = CommanderFocusModel.MaxLabel;
         public const int MaxReason = CommanderFocusModel.MaxReason;
         public const int MaxFaction = 32;
         public const int MaxSubtasks = CommanderSubtaskModel.MaxSubtasks;
+        public const int MaxPrep = CommanderPrepModel.MaxPrep;
         public const int MaxCode = CommanderSubtaskModel.MaxCode;
         public const int MaxSubtaskLabel = CommanderSubtaskModel.MaxLabel;
         public const float MinRadius = 100f;
@@ -49,6 +62,12 @@ namespace NoCampaign.Commander
 
         /// <summary>Up to three tasks set to reach this focus, most important first.</summary>
         public System.Collections.Generic.List<CommanderSubtaskState> Subtasks = new System.Collections.Generic.List<CommanderSubtaskState>();
+
+        /// <summary>Up to five pre-strategic preparations, most important first; empty once the strategic threshold is reached.</summary>
+        public System.Collections.Generic.List<CommanderPrepState> Preparation = new System.Collections.Generic.List<CommanderPrepState>();
+
+        /// <summary>True once the strategic escalation threshold is reached (nuclear release).</summary>
+        public bool StrategicReached;
 
         /// <summary>Builds the display state for a decision. The state is valid: radius, text and coordinates are clamped.</summary>
         public static CommanderFocusState FromFocus(Focus focus, int revision, string faction)
@@ -78,6 +97,23 @@ namespace NoCampaign.Commander
                 subtask.Radius = ClampRadius(task.Radius);
                 subtask.UnitId = task.UnitId;
                 state.Subtasks.Add(subtask);
+            }
+
+            state.StrategicReached = focus.Escalation != null && focus.Escalation.StrategicReached;
+
+            for (int i = 0; i < focus.Preparation.Count && i < MaxPrep; i++)
+            {
+                PrepTask task = focus.Preparation[i];
+                if (task == null) continue;
+                var prep = new CommanderPrepState();
+                prep.Kind = task.Kind;
+                prep.Code = CommanderText.Clamp(task.Code, MaxCode);
+                prep.Label = CommanderText.Clamp(task.Label, MaxSubtaskLabel);
+                prep.X = task.Position.East;
+                prep.Z = task.Position.North;
+                prep.Radius = ClampRadius(task.Radius);
+                prep.UnitId = task.UnitId;
+                state.Preparation.Add(prep);
             }
 
             return state;
@@ -137,6 +173,57 @@ namespace NoCampaign.Commander
             {
                 error = subtaskError;
                 return false;
+            }
+
+            string prepError;
+            if (!TryValidatePreparation(state, out prepError))
+            {
+                error = prepError;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool TryValidatePreparation(CommanderFocusState state, out string error)
+        {
+            error = string.Empty;
+            if (state.Preparation == null) return true;
+            if (state.Preparation.Count > MaxPrep)
+            {
+                error = "too many preparations";
+                return false;
+            }
+
+            for (int i = 0; i < state.Preparation.Count; i++)
+            {
+                CommanderPrepState prep = state.Preparation[i];
+                if (prep == null)
+                {
+                    error = "null preparation";
+                    return false;
+                }
+
+                if (prep.Kind != PrepKind.AirDefence && prep.Kind != PrepKind.Dead && prep.Kind != PrepKind.Scout &&
+                    prep.Kind != PrepKind.AirborneLaser && prep.Kind != PrepKind.Tbm)
+                {
+                    error = "unknown preparation kind";
+                    return false;
+                }
+
+                if (!CommanderText.Finite(prep.X) || !CommanderText.Finite(prep.Z) ||
+                    !CommanderText.Finite(prep.Radius) || prep.Radius < MinRadius || prep.Radius > MaxRadius)
+                {
+                    error = "preparation position or radius out of range";
+                    return false;
+                }
+
+                if ((prep.Code ?? string.Empty).Length > MaxCode ||
+                    (prep.Label ?? string.Empty).Length > MaxSubtaskLabel)
+                {
+                    error = "preparation text too long";
+                    return false;
+                }
             }
 
             return true;
@@ -216,6 +303,22 @@ namespace NoCampaign.Commander
                 kept.Radius = ClampRadius(subtask.Radius);
                 kept.UnitId = subtask.UnitId;
                 copy.Subtasks.Add(kept);
+            }
+
+            copy.StrategicReached = state.StrategicReached;
+            for (int i = 0; i < state.Preparation.Count && i < MaxPrep; i++)
+            {
+                CommanderPrepState prep = state.Preparation[i];
+                if (prep == null) continue;
+                var kept = new CommanderPrepState();
+                kept.Kind = prep.Kind;
+                kept.Code = CommanderText.Clamp(prep.Code, MaxCode);
+                kept.Label = CommanderText.Clamp(prep.Label, MaxSubtaskLabel);
+                kept.X = prep.X;
+                kept.Z = prep.Z;
+                kept.Radius = ClampRadius(prep.Radius);
+                kept.UnitId = prep.UnitId;
+                copy.Preparation.Add(kept);
             }
 
             return copy;

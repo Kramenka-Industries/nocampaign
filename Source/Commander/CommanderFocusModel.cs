@@ -76,6 +76,7 @@ namespace NoCampaign.Commander
 
             decision.Focus = ToFocus(chosen);
             CommanderSubtaskModel.Build(decision.Focus, inputs, tuning);
+            CommanderPrepModel.Build(decision.Focus, inputs, tuning);
             decision.Changed = inputs.Previous == null || chosen.Id != inputs.Previous.Id;
             return decision;
         }

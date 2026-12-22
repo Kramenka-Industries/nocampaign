@@ -76,6 +76,48 @@ namespace NoCampaign.Tests
             seizeState.Subtasks.Add(seize);
             Program.Check(CommanderFocusState.TryValidate(seizeState, out error), "SEIZE subtask is valid: " + error);
 
+            CommanderFocusState prepState = Good();
+            var prep = new CommanderPrepState();
+            prep.Kind = PrepKind.Tbm;
+            prep.Code = "TBM";
+            prep.Label = "HLT TBM Launcher";
+            prep.Radius = 1500f;
+            prep.UnitId = 7;
+            prepState.Preparation.Add(prep);
+            prepState.StrategicReached = false;
+            Program.Check(CommanderFocusState.TryValidate(prepState, out error), "preparation is valid: " + error);
+
+            CommanderFocusState tooManyPrep = Good();
+            for (int i = 0; i < CommanderFocusState.MaxPrep + 1; i++)
+            {
+                var extra = new CommanderPrepState();
+                extra.Kind = PrepKind.AirDefence;
+                extra.Code = "AD";
+                extra.Label = "Base";
+                extra.Radius = 5000f;
+                tooManyPrep.Preparation.Add(extra);
+            }
+
+            Program.Check(!CommanderFocusState.TryValidate(tooManyPrep, out error), "more than five preparations rejected");
+
+            CommanderFocusState badPrep = Good();
+            var brokenPrep = new CommanderPrepState();
+            brokenPrep.Kind = (PrepKind)77;
+            brokenPrep.Code = "X";
+            brokenPrep.Label = "x";
+            brokenPrep.Radius = 1500f;
+            badPrep.Preparation.Add(brokenPrep);
+            Program.Check(!CommanderFocusState.TryValidate(badPrep, out error), "unknown preparation kind rejected");
+
+            CommanderFocusState farPrep = Good();
+            var farPrepTask = new CommanderPrepState();
+            farPrepTask.Kind = PrepKind.Scout;
+            farPrepTask.Code = "SCOUT";
+            farPrepTask.Label = "Aa12";
+            farPrepTask.Radius = 1f;
+            farPrep.Preparation.Add(farPrepTask);
+            Program.Check(!CommanderFocusState.TryValidate(farPrep, out error), "preparation radius out of range rejected");
+
             CommanderFocusState scoutState = Good();
             var scout = new CommanderSubtaskState();
             scout.Kind = SubtaskKind.Scout;

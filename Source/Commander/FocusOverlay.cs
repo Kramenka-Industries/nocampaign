@@ -8,8 +8,9 @@ using UnityEngine.UI;
 // Draws the commander's focus and its subtasks as read-only rings and labels on the map and minimap: a small
 // nested canvas under the game's DynamicMap.iconLayer, so it inherits the map's pan, zoom and minimap rotation
 // and sits under unit icons. Not part of any drawing store: no eraser, no undo, no channel, no input.
-// One large amber ring per displayed focus, plus one smaller ring and a short code (SEAD, CAS, DCA, OCA,
-// STRIKE) per subtask. Positions come from the global x and z of the focus, never a Unity world position.
+// One large amber ring per displayed focus, one smaller amber ring and a short code (SEAD, CAS, DCA, OCA,
+// STRIKE, SCOUT, SEIZE, CAP) per subtask, and one cyan ring per pre-strategic preparation (AD, DEAD, SCOUT,
+// ABL, TBM). Positions come from the global x and z of the focus, never a Unity world position.
 namespace NoCampaign.Commander
 {
     internal sealed class FocusOverlay
@@ -21,14 +22,19 @@ namespace NoCampaign.Commander
         private const float SubtaskLabelSize = 11f;
         private const float LabelGap = 10f;
 
+        private const byte TierFocus = 0;
+        private const byte TierSubtask = 1;
+        private const byte TierPrep = 2;
+
         private static readonly Color FocusColor = new Color(1f, 0.549f, 0.102f, 0.95f);
         private static readonly Color SubtaskColor = new Color(1f, 0.78f, 0.42f, 0.9f);
+        private static readonly Color PrepColor = new Color(0.35f, 0.85f, 1f, 0.9f);
         private static readonly Color PlateColor = new Color(0f, 0f, 0f, 0.6f);
 
-        /// <summary>One marker to draw this refresh: the focus itself, or one of its subtasks.</summary>
+        /// <summary>One marker to draw this refresh: the focus itself, one of its subtasks, or one of its preparations.</summary>
         private struct Spec
         {
-            public bool IsSubtask;
+            public byte Tier;
             public float X;
             public float Z;
             public float Radius;
@@ -45,7 +51,7 @@ namespace NoCampaign.Commander
             public TextMeshProUGUI Text;
             public string Title = string.Empty;
             public string Detail = string.Empty;
-            public bool IsSubtask;
+            public byte Tier;
             public bool Shown;
         }
 
@@ -151,8 +157,8 @@ namespace NoCampaign.Commander
                     marker.Ring.rectTransform.localPosition = ringPosition;
                 }
 
-                marker.Ring.Set(radius, (spec.IsSubtask ? SubtaskRingWidth : FocusRingWidth) * inverse,
-                    spec.IsSubtask ? SubtaskColor : FocusColor);
+                marker.Ring.Set(radius, (spec.Tier == TierFocus ? FocusRingWidth : SubtaskRingWidth) * inverse,
+                    ColorFor(spec.Tier));
 
                 var labelPosition = new Vector3(position.x, position.y + radius + LabelGap * inverse, 0f);
                 if (marker.LabelRoot.localPosition != labelPosition)
@@ -166,10 +172,10 @@ namespace NoCampaign.Commander
                     marker.LabelRoot.localScale = labelScale;
                 }
 
-                if (marker.IsSubtask != spec.IsSubtask || marker.Title != spec.Title || marker.Detail != spec.Detail ||
+                if (marker.Tier != spec.Tier || marker.Title != spec.Title || marker.Detail != spec.Detail ||
                     marker.Text == null)
                 {
-                    marker.IsSubtask = spec.IsSubtask;
+                    marker.Tier = spec.Tier;
                     marker.Title = spec.Title;
                     marker.Detail = spec.Detail;
                     ApplyText(marker);
@@ -188,7 +194,7 @@ namespace NoCampaign.Commander
 
                 bool withFaction = !CommanderService.IsLocalFaction(state.Faction);
                 var focus = new Spec();
-                focus.IsSubtask = false;
+                focus.Tier = TierFocus;
                 focus.X = state.X;
                 focus.Z = state.Z;
                 focus.Radius = state.Radius;
@@ -204,7 +210,7 @@ namespace NoCampaign.Commander
                     CommanderSubtaskState subtask = state.Subtasks[j];
                     if (subtask == null) continue;
                     var spec = new Spec();
-                    spec.IsSubtask = true;
+                    spec.Tier = TierSubtask;
                     spec.X = subtask.X;
                     spec.Z = subtask.Z;
                     spec.Radius = subtask.Radius;
@@ -214,7 +220,31 @@ namespace NoCampaign.Commander
                     spec.Detail = string.Empty;
                     _specs.Add(spec);
                 }
+
+                if (state.Preparation == null) continue;
+                for (int j = 0; j < state.Preparation.Count; j++)
+                {
+                    CommanderPrepState prep = state.Preparation[j];
+                    if (prep == null) continue;
+                    var spec = new Spec();
+                    spec.Tier = TierPrep;
+                    spec.X = prep.X;
+                    spec.Z = prep.Z;
+                    spec.Radius = prep.Radius;
+                    spec.Title = string.IsNullOrEmpty(prep.Label)
+                        ? prep.Code
+                        : prep.Code + " \u00b7 " + prep.Label;
+                    spec.Detail = string.Empty;
+                    _specs.Add(spec);
+                }
             }
+        }
+
+        private static Color ColorFor(byte tier)
+        {
+            if (tier == TierFocus) return FocusColor;
+            if (tier == TierPrep) return PrepColor;
+            return SubtaskColor;
         }
 
         private void HideAll()
@@ -236,8 +266,8 @@ namespace NoCampaign.Commander
 
             string title = marker.Title ?? string.Empty;
             string detail = marker.Detail ?? string.Empty;
-            text.fontSize = marker.IsSubtask ? SubtaskLabelSize : FocusLabelSize;
-            text.color = marker.IsSubtask ? SubtaskColor : FocusColor;
+            text.fontSize = marker.Tier == TierFocus ? FocusLabelSize : SubtaskLabelSize;
+            text.color = ColorFor(marker.Tier);
             text.text = string.IsNullOrEmpty(detail) ? title : title + "\n" + detail;
 
             try
