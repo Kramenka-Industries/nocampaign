@@ -19,12 +19,14 @@
     <Compile Include="..\..\Source\Commander\CommanderIntel.cs" Link="Commander\CommanderIntel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderPrepModel.cs" Link="Commander\CommanderPrepModel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderPlanModel.cs" Link="Commander\CommanderPlanModel.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderAirModel.cs" Link="Commander\CommanderAirModel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderFocusState.cs" Link="Commander\CommanderFocusState.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="CommanderFocusTests.cs" />
     <Compile Include="CommanderSubtaskTests.cs" />
     <Compile Include="CommanderPrepTests.cs" />
     <Compile Include="CommanderPlanTests.cs" />
+    <Compile Include="CommanderAirTests.cs" />
     <Compile Include="CommanderFocusStateTests.cs" />
   </ItemGroup>
 </Project>

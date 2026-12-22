@@ -10,5 +10,6 @@ Design and planning notes for NO Dynamic Campaign, the BepInEx plugin in this re
 | [SUBTASKS.md](SUBTASKS.md) | How a focus is split into tasks (OCA, STRIKE, SEAD, CAS, DCA) and where they show |
 | [ESCALATION.md](ESCALATION.md) | Escalation thresholds and the five pre-strategic preparations (AD, DEAD, SCOUT, ABL, TBM) |
 | [GRAND_PLAN.md](GRAND_PLAN.md) | The grand plan: target, attack line, anchor base, held 20 minutes |
+| [FLIGHT_TASKING.md](FLIGHT_TASKING.md) | Slice 2: launching AI flights for Scout, TBM hunt and ABL hunt |
 
 Code lives under `Source/`. Save/load is the only finished feature; see the top-level [README](../README.md).

@@ -605,3 +605,34 @@ as the Darkreach and the Alkyon are chosen first for CAP even when a fighter is 
 
 **Consequences.** The Alkyon and Darkreach no longer get `ABL`; they get `CAP` and outrank fighters in it. The
 `ABL` preparation remains for real airborne lasers.
+
+---
+
+## D-026 Flight tasking: the commander launches AI flights for Scout, TBM hunt and ABL hunt
+
+**Date:** 2026-12-22
+
+**Context.** Everything the commander said was still only intent: the one AI hook was the focus-area target
+bias. Slice 2 is to make the AI act on its tasks. The cheapest useful increment is the three tasks that
+need an aircraft with a specific loadout: scouting (recon missiles can look far beyond the aircraft), hunting
+enemy TBM launchers (ground attack), and hunting enemy airborne-laser aircraft (a fighter with both short
+and long range A2A).
+
+**Decision.**
+- `CommanderAirModel` (pure, unit-tested) picks the cheapest aircraft that can do the task and its loadout,
+  from role counts built out of `StandardLoadouts`: scanner rounds for Scout, ground-attack rounds for
+  HuntTbm, both short- and long-range A2A for HuntAbl. Loadout strength is only a tie-breaker.
+- `CommanderAirService` (server) takes the best Scout/TBM/ABL task on the focus, obeys one-flight-per-kind,
+  two-flights-per-faction and a 90 s per-kind cooldown, spawns the aircraft at the nearest airbase that can
+  take it with the chosen loadout (reserve airframe or faction funds), and adopts it on `RegisterFactionUnit`.
+  A flight works its area for 15 minutes; a scout returns when its recon missiles are gone.
+- `CommanderFlightPatches` hooks `CombatAI.ChooseHQTarget` (prefix: a flight attacks only the task's own kind
+  inside its area; a scout never attacks), `AIPilotCombatModes.NoTarget` (holds over the area),
+  `AIPilotCombatModes.RunAttackMode` (destination clamped to the area), `FactionHQ.RegisterFactionUnit` and
+  `Unit.DisableUnit`. Applied by name so a missing method only logs.
+- A scout fires its recon missiles from the server with `WeaponStation.LaunchMount` around its area.
+
+**Consequences.** The commander now sends aircraft for its three preparation tasks and the chat/log say so.
+Still open for slice 2: SEAD/OCA/STRIKE/DCA/CAP flight tasking, spawn weighting (`DeployAIAircraft`), and the
+map showing the flight itself. `MapPos` gained `Up` (global altitude) so a flight area can be placed at the
+right height; it is server-side only and not sent on the wire (the wire keeps X/Z for display).

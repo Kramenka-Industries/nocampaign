@@ -9,7 +9,8 @@ players) is implemented and waiting for its in-game checks. Decisions behind the
 | --- | --- |
 | Savegame capture, restore, save/load tabs, delete button | done (`Source/SaveGame*.cs`) |
 | AI commander: focus selection, AI bias, map display, chat line, sync | slice 1 implemented, in-game checks pending — [SLICE-01-FOCUS.md](SLICE-01-FOCUS.md) |
-| Focus-driven spawn choice, explicit flight tasking | slice 2 |
+| Flight tasking: Scout, TBM hunt, ABL hunt flights | slice 2, first increment done — [FLIGHT_TASKING.md](FLIGHT_TASKING.md) |
+| Flight tasking: SEAD/strike/CAP flights, spawn weighting | slice 2, next |
 | Campaign layer: inter-mission state, objective generation, escalation | later |
 | Player tasking and requests | later |
 
@@ -19,9 +20,10 @@ players) is implemented and waiting for its in-game checks. Decisions behind the
    objectives and the enemy picture; one small Harmony bias so AI targets concentrate on it; a read-only ring
    and label on the map in NoCampaign itself; a chat line for everyone; focus synced to same-faction modded
    clients. Multiplayer-ready from the start.
-2. **Focus drives the air war.** Bias `FactionHQ.DeployAIAircraft`/`SortAirbases` (which base and airframe),
-   add a 3D HUD callout (physical HUD text), let the focus expire or escalate, show the ranked alternatives
-   in a small debug/list view.
+2. **Focus drives the air war.** Launch AI flights for the commander's tasks (first increment: Scout, TBM
+   hunt, ABL hunt — see [FLIGHT_TASKING.md](FLIGHT_TASKING.md)), bias `FactionHQ.DeployAIAircraft`/`SortAirbases`
+   (which base and airframe), a 3D HUD callout (physical HUD text), the ranked alternatives in a small
+   debug/list view.
 3. **Campaign layer.** Carry the campaign across missions on top of the savegame format: objective chaining,
    escalation thresholds, consequences of outcomes.
 4. **Player tasking.** Players ask for support, request a change of focus, acknowledge; the commander's

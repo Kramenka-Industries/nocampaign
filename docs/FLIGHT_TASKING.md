@@ -1,0 +1,76 @@
+# Flight tasking (slice 2, first increment)
+
+The commander launches one AI aircraft for the top actionable task on its focus and keeps it on that
+task. Three tasks in this increment: **Scout**, **TBM hunt**, **ABL hunt**. Server only, like the rest of
+the commander. Decisions: [DECISIONS.md](DECISIONS.md) D-026.
+
+## Which tasks launch flights
+
+Taken from the focus's tasks (see [SUBTASKS.md](SUBTASKS.md) and [ESCALATION.md](ESCALATION.md)), highest
+score first:
+
+| Task | Comes from | Aircraft needed | What the flight does |
+| --- | --- | --- | --- |
+| `Scout` | the `SCOUT` subtask or the `SCOUT` preparation | carries **recon/scanner missiles** (Eyeball Mk.II) | flies to the grid square and fires its recon missiles around the area (one every 12 s; centre, then a ring at half the area radius) |
+| `HuntTbm` | the `TBM` preparation | ground-attack weapons | flies to the launcher's area and attacks enemy TBM launchers there |
+| `HuntAbl` | the `ABL` preparation | both **short- and long-range A2A** missiles | flies to the laser aircraft's area and attacks enemy airborne-laser aircraft there |
+
+## Which aircraft and loadout (`CommanderAirModel`)
+
+The model is pure (game-free, unit-tested). The glue builds one `AircraftOption` per aircraft from
+`Encyclopedia.i.aircraft` and its `AircraftParameters.StandardLoadouts`, counting each loadout's mounts:
+scanner rounds, ground-attack rounds (anti-surface), short-range A2A (not over-the-horizon) and long-range
+A2A (over-the-horizon or ≥ 15 km).
+
+Rules — **cheapest aircraft that can do the job**, loadout strength only breaks ties:
+
+| Task | Fit | Examples from the stock fleet |
+| --- | --- | --- |
+| Scout | a loadout with a scanner missile | CI-22 Cricket, SAH-46 Chicane, A-19 Brawler |
+| HuntTbm | a loadout with any ground-attack weapon | A-19 Brawler, SAH-46 Chicane |
+| HuntAbl | a loadout with **both** short and long range A2A | FS-12 Revoker, FS-20 Vortex, KR-67 Ifrit |
+
+The choice is made from whatever aircraft the mission really has (stock and modded), never from hard-coded
+names; `Loadout.AllowedByHQ` filters out restricted weapons and the loadout is skipped when the faction
+cannot get the airframe (reserve supply or funds).
+
+## Launching (`CommanderAirService`)
+
+Per faction and 5 s evaluation, when a focus exists:
+
+1. Prune finished/lost flights, expire stale pending spawns, fire the scouts' recon missiles.
+2. Pick the highest-scoring Scout/TBM/ABL task on the focus.
+3. Skip when a flight of that kind is already up, when the launch cooldown (90 s per kind) has not passed,
+   or when the faction already has 2 flights in the air.
+4. Choose aircraft + loadout (`CommanderAirModel.Choose`); choose the launch-capable airbase nearest the
+   task; if no hangar can take that type, try the next-best aircraft.
+5. Take an airframe from reserve (or buy one from faction funds), spawn it at that airbase with the loadout
+   and fuel (`Airbase.TrySpawnAircraft`).
+6. When the aircraft registers (`FactionHQ.RegisterFactionUnit`), adopt it and give it the task; the log and
+   the faction chat say what was launched:
+   `COMMAND (<faction>): scout flight CI-22 Cricket from Feldspar to Aa12`.
+
+A flight works for up to 15 minutes (`MaxFlightSeconds`), then is told to head home; a scout goes home as
+soon as its recon missiles are gone.
+
+## What the flight does (`CommanderFlightPatches`)
+
+| Hook | Effect for a flight | For everything else |
+| --- | --- | --- |
+| `CombatAI.ChooseHQTarget` (prefix) | a hunt flight's only targets are the task's own kind (TBM launchers or laser aircraft) inside its area; a scout never attacks | unchanged (the focus bias postfix still applies) |
+| `AIPilotCombatModes.NoTarget` (postfix) | destination = area centre, `timeWithoutTarget = 0`: the aircraft holds over its area instead of chasing the closest objective or going home | unchanged |
+| `AIPilotCombatModes.RunAttackMode` (postfix) | destination clamped inside the area radius | unchanged |
+| `FactionHQ.RegisterFactionUnit` (postfix) | adopt the newly spawned aircraft for a pending launch | — |
+| `Unit.DisableUnit` (postfix) | drop the flight when its aircraft is lost | — |
+
+Every hook is installed by name (`CommanderFlightPatches.Apply`), so a game update that renames a method
+logs once and leaves that part of the AI alone. Recon missiles are fired from the server with
+`WeaponStation.LaunchMount` (the same call `WeaponManager.Fire` uses for AI aircraft).
+
+## Limits and what is next
+
+- One flight per task kind at a time, two flights per faction, 90 s cooldown per kind; 15 min per flight.
+- Flights do not yet cover SEAD, OCA/SEIZE/STRIKE, DCA or CAP tasks, and the focus bias (slice 1) is still
+  the only thing guiding the game's own AI outside these flights.
+- A flight is not shown as its own map marker; the task it works (SCOUT/TBM/ABL cyan ring) is already on the map.
+- No fuel or rearm cycle beyond the game's own: the flight returns and lands when it expires.

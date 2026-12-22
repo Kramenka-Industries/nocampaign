@@ -116,6 +116,7 @@ namespace NoCampaign.Commander
             nextHeartbeat = 0f;
             nextPrepChat = 0f;
             strategicSince = -1f;
+            CommanderAirService.Reset();
             revision = 0;
             loggedError = false;
             lastLocalHq = null;
@@ -378,6 +379,7 @@ namespace NoCampaign.Commander
                     FocusDecision decision = CommanderFocusModel.Evaluate(inputs, tuning);
 
                     FocusByHq[hq] = decision.Focus;
+                    CommanderAirService.ServerTick(hq, decision.Focus, now);
                     bool subtasksChanged = SubtasksDiffer(previous, decision.Focus);
                     bool prepChanged = PrepDiffer(previous, decision.Focus);
                     bool strategicChanged = StrategicChanged(previous, decision.Focus);
@@ -540,7 +542,7 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>Sends one line to the faction's own players and to spectators.</summary>
-        private static void AnnounceLine(FactionHQ hq, string message)
+        internal static void AnnounceLine(FactionHQ hq, string message)
         {
             if (string.IsNullOrEmpty(message)) return;
             if (!NetworkManagerNuclearOption.IsLoaded) return;
@@ -778,7 +780,7 @@ namespace NoCampaign.Commander
                 var unit = new OwnAirDefenceInput();
                 unit.Name = DisplayName(vehicle);
                 GlobalPosition position = vehicle.GlobalPosition();
-                unit.Position = new MapPos(position.x, position.z);
+                unit.Position = new MapPos(position.x, position.z, position.y);
                 inputs.OwnAirDefence.Add(unit);
             }
 
@@ -790,7 +792,7 @@ namespace NoCampaign.Commander
                 var own = new OwnAirDefenceInput();
                 own.Name = DisplayName(ship);
                 GlobalPosition position = ship.GlobalPosition();
-                own.Position = new MapPos(position.x, position.z);
+                own.Position = new MapPos(position.x, position.z, position.y);
                 inputs.OwnAirDefence.Add(own);
             }
         }
@@ -818,7 +820,7 @@ namespace NoCampaign.Commander
                 if (objective.Status == ObjectiveStatus.Complete) continue;
 
                 string id = objective.SavedObjective.UniqueName ?? string.Empty;
-                var position = new MapPos(result.Position.x, result.Position.z);
+                var position = new MapPos(result.Position.x, result.Position.z, result.Position.y);
                 ObjectiveInput existing;
                 if (byObjective.TryGetValue(id, out existing))
                 {
@@ -932,7 +934,7 @@ namespace NoCampaign.Commander
 
                 var contact = new EnemyContactInput();
                 contact.UnitId = pair.Key.Id;
-                contact.Position = new MapPos(position.x, position.z);
+                contact.Position = new MapPos(position.x, position.z, position.y);
                 contact.StrategicPriority = info.GetStrategicPriority();
                 contact.Class = Classify(unit);
                 contact.Name = DisplayName(unit);
@@ -983,10 +985,16 @@ namespace NoCampaign.Commander
             }
         }
 
+        /// <summary>What an enemy contact is for tasking (air defence, TBM launcher, laser aircraft, ...).</summary>
+        public static EnemyClass ClassOf(Unit unit)
+        {
+            return Classify(unit);
+        }
+
         /// <summary>
         /// What an enemy contact is for tasking. Aircraft are never air defence: SEAD/DEAD targets only surface air
-        /// defence. An aircraft carrying an energy (laser) weapon is an airborne laser; a ground vehicle carrying a
-        /// TBM is a launcher. Ships stay ships.
+        /// defence. An aircraft carrying a laser weapon is an airborne laser; a ground vehicle carrying a TBM is a
+        /// launcher. Ships stay ships.
         /// </summary>
         private static EnemyClass Classify(Unit unit)
         {
@@ -1076,7 +1084,7 @@ namespace NoCampaign.Commander
                 var unit = new OwnUnitInput();
                 unit.Name = vehicle.unitName ?? string.Empty;
                 GlobalPosition position = vehicle.GlobalPosition();
-                unit.Position = new MapPos(position.x, position.z);
+                unit.Position = new MapPos(position.x, position.z, position.y);
                 unit.IsGround = true;
                 inputs.OwnForces.Add(unit);
             }
@@ -1088,7 +1096,7 @@ namespace NoCampaign.Commander
                 var own = new OwnUnitInput();
                 own.Name = ship.unitName ?? string.Empty;
                 GlobalPosition position = ship.GlobalPosition();
-                own.Position = new MapPos(position.x, position.z);
+                own.Position = new MapPos(position.x, position.z, position.y);
                 own.IsGround = false;
                 inputs.OwnForces.Add(own);
             }
@@ -1104,7 +1112,7 @@ namespace NoCampaign.Commander
                 asset.Name = string.IsNullOrEmpty(airbase.SavedAirbase.DisplayName)
                     ? airbase.SavedAirbase.UniqueName
                     : airbase.SavedAirbase.DisplayName;
-                asset.Position = new MapPos(center.x, center.z);
+                asset.Position = new MapPos(center.x, center.z, center.y);
                 asset.CanLaunch = !airbase.disabled;
                 asset.Square = SquareName(center);
                 inputs.Airbases.Add(asset);

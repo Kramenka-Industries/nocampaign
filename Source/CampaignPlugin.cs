@@ -21,6 +21,7 @@ namespace NoCampaign
             harmony = new Harmony(PluginGuid);
             harmony.PatchAll(typeof(CampaignPlugin).Assembly);
             CommanderTargetPatch.Apply(harmony);
+            CommanderFlightPatches.Apply(harmony);
 
             CommanderService.Config = new CommanderConfig(Config);
             CommanderHandshake.RegisterCommand();

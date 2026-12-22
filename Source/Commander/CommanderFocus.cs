@@ -140,16 +140,30 @@ namespace NoCampaign.Commander
         public float Score;
     }
 
-    /// <summary>A point on the map in metres: the game's global x (east) and z (north). Never a Unity world position.</summary>
+    /// <summary>
+    /// A point on the map in metres: the game's global x (east) and z (north), plus the global altitude (up) when the
+    /// glue knows it. Never a Unity world position. Distance is horizontal only.
+    /// </summary>
     public struct MapPos
     {
         public float East;
         public float North;
 
+        /// <summary>Global altitude in metres (0 when the caller did not supply it).</summary>
+        public float Up;
+
         public MapPos(float east, float north)
         {
             East = east;
             North = north;
+            Up = 0f;
+        }
+
+        public MapPos(float east, float north, float up)
+        {
+            East = east;
+            North = north;
+            Up = up;
         }
 
         public static float Distance(MapPos a, MapPos b)

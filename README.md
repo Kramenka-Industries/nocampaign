@@ -49,6 +49,11 @@ commander that picks a priority focus for each faction and tells the players wha
   focus or near our own troops, and a `DCA` air screen where it is needed (a threatened base, our
   troops, or the launch base). When the faction has no intel about the target area fresher than 30
   minutes, it issues no attack: it tasks `SCOUT` on the target grid square instead.
+- **Flights for its tasks.** The commander launches an AI flight for its top scout, TBM-hunt or
+  anti-laser task: the cheapest aircraft that can do the job (a Cricket/Chicane/Brawler with Eyeball
+  Mk.II recon missiles to scout, a ground-attack Brawler/Chicane for TBM launchers, a Revoker/Vortex/
+  Ifrit with short and long range A2A for enemy airborne lasers), from the nearest airbase, and keeps
+  it on that task. See [docs/FLIGHT_TASKING.md](docs/FLIGHT_TASKING.md).
 - **Escalation aware.** The commander reads the mission's escalation score and its tactical and
   strategic thresholds. Before the strategic threshold it keeps five preparations up (cyan rings and
   codes): `AD` cover a key location with our own air defence, `DEAD` kill enemy air defence in the
