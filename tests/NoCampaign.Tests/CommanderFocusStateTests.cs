@@ -9,6 +9,72 @@ namespace NoCampaign.Tests
         {
             AStateFromFocusIsValid();
             BadPayloadsAreRejected();
+            SubtasksTravelAndAreBounded();
+        }
+
+        private static void SubtasksTravelAndAreBounded()
+        {
+            var focus = new Focus();
+            focus.Id = "objective:alpha";
+            focus.Kind = FocusKind.Objective;
+            focus.Label = "Alpha";
+            focus.Position = new MapPos(1000f, 0f);
+            focus.Radius = 4000f;
+            var strike = new Subtask();
+            strike.Kind = SubtaskKind.Strike;
+            strike.Code = "STRIKE";
+            strike.Label = "Alpha";
+            strike.Position = new MapPos(1000f, 0f);
+            strike.Radius = 2000f;
+            focus.Subtasks.Add(strike);
+            var sead = new Subtask();
+            sead.Kind = SubtaskKind.Sead;
+            sead.Code = "SEAD";
+            sead.Label = "enemy AD";
+            sead.Position = new MapPos(1500f, 500f);
+            sead.Radius = 1200f;
+            sead.UnitId = 9;
+            focus.Subtasks.Add(sead);
+
+            CommanderFocusState state = CommanderFocusState.FromFocus(focus, 3, "Boscali");
+            string error;
+            Program.Check(CommanderFocusState.TryValidate(state, out error), "state with subtasks is valid: " + error);
+            Program.Equal(2, state.Subtasks.Count, "both subtasks carried");
+            Program.Equal(SubtaskKind.Sead, state.Subtasks[1].Kind, "subtask kind kept");
+            Program.Equal(1500f, state.Subtasks[1].X, "subtask east kept");
+            Program.Equal(1200f, state.Subtasks[1].Radius, "subtask radius kept");
+            Program.Equal(9u, state.Subtasks[1].UnitId, "subtask unit kept");
+
+            CommanderFocusState tooMany = Good();
+            for (int i = 0; i < CommanderFocusState.MaxSubtasks + 1; i++)
+            {
+                var extra = new CommanderSubtaskState();
+                extra.Kind = SubtaskKind.Cas;
+                extra.Code = "CAS";
+                extra.Label = "ground";
+                extra.Radius = 1500f;
+                tooMany.Subtasks.Add(extra);
+            }
+
+            Program.Check(!CommanderFocusState.TryValidate(tooMany, out error), "more than three subtasks rejected");
+
+            CommanderFocusState badSubtask = Good();
+            var broken = new CommanderSubtaskState();
+            broken.Kind = (SubtaskKind)42;
+            broken.Code = "X";
+            broken.Label = "x";
+            broken.Radius = 1500f;
+            badSubtask.Subtasks.Add(broken);
+            Program.Check(!CommanderFocusState.TryValidate(badSubtask, out error), "unknown subtask kind rejected");
+
+            CommanderFocusState farSubtask = Good();
+            var far = new CommanderSubtaskState();
+            far.Kind = SubtaskKind.Dca;
+            far.Code = "DCA";
+            far.Label = "base";
+            far.Radius = 1f;
+            farSubtask.Subtasks.Add(far);
+            Program.Check(!CommanderFocusState.TryValidate(farSubtask, out error), "subtask radius out of range rejected");
         }
 
         private static void AStateFromFocusIsValid()

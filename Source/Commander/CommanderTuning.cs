@@ -31,6 +31,18 @@ namespace NoCampaign.Commander
         /// <summary>Highest feasibility factor.</summary>
         public float FeasibilityCeiling = 1.5f;
 
+        /// <summary>Smallest radius a subtask marker shows, in metres.</summary>
+        public float MinSubtaskRadius = 1200f;
+
+        /// <summary>Largest radius a subtask marker shows, in metres.</summary>
+        public float MaxSubtaskRadius = 5000f;
+
+        /// <summary>Radius of a defensive air-screen task, in metres.</summary>
+        public float ScreenRadius = 6000f;
+
+        /// <summary>How far from the focus or our own troops an air-defence or ground contact can be tasked, in metres.</summary>
+        public float SubtaskSearchRadius = 12000f;
+
         /// <summary>Value of an objective of the given type; 0 or below excludes it from the focus.</summary>
         public float ObjectiveWeight(int objectiveType)
         {

@@ -33,12 +33,31 @@ namespace NoCampaign.Commander
         public bool FactionMatches;
     }
 
+    /// <summary>What an enemy contact is, as far as the commander cares for tasking.</summary>
+    public enum EnemyClass : byte
+    {
+        Other = 0,
+
+        /// <summary>An air-defence unit: anti-air role (SAM, AAA, a warship with an AA role).</summary>
+        AirDefence = 1,
+
+        /// <summary>A ground vehicle.</summary>
+        Ground = 2,
+
+        /// <summary>An aircraft.</summary>
+        Air = 3,
+
+        /// <summary>A ship.</summary>
+        Ship = 4,
+    }
+
     /// <summary>One known enemy contact.</summary>
     public sealed class EnemyContactInput
     {
         public uint UnitId;
         public MapPos Position;
         public float StrategicPriority;
+        public EnemyClass Class;
     }
 
     /// <summary>One of our own airbases.</summary>
@@ -49,6 +68,14 @@ namespace NoCampaign.Commander
         public bool CanLaunch;
     }
 
+    /// <summary>One of our own units that needs cover: a ground vehicle or a ship.</summary>
+    public sealed class OwnUnitInput
+    {
+        public string Name = string.Empty;
+        public MapPos Position;
+        public bool IsGround;
+    }
+
     /// <summary>Everything one evaluation reads.</summary>
     public sealed class CommanderInputs
     {
@@ -56,6 +83,7 @@ namespace NoCampaign.Commander
         public List<ObjectiveInput> Objectives = new List<ObjectiveInput>();
         public List<EnemyContactInput> Enemies = new List<EnemyContactInput>();
         public List<OwnAssetInput> Airbases = new List<OwnAssetInput>();
+        public List<OwnUnitInput> OwnForces = new List<OwnUnitInput>();
 
         /// <summary>AI aircraft slots the faction has free right now.</summary>
         public int FreeAiSlots;

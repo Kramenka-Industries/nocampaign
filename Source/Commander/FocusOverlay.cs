@@ -5,38 +5,52 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Draws the commander's focus as read-only rings and labels on the map and minimap: a small nested canvas
-// under the game's DynamicMap.iconLayer, so it inherits the map's pan, zoom and minimap rotation and sits
-// under unit icons. Not part of any drawing store: no eraser, no undo, no channel, no input.
-// One ring per displayed state: one for a player in a faction, one per faction for a spectator (the label
-// then names the faction). Positions come from the global x and z of the focus, never a Unity world position.
+// Draws the commander's focus and its subtasks as read-only rings and labels on the map and minimap: a small
+// nested canvas under the game's DynamicMap.iconLayer, so it inherits the map's pan, zoom and minimap rotation
+// and sits under unit icons. Not part of any drawing store: no eraser, no undo, no channel, no input.
+// One large amber ring per displayed focus, plus one smaller ring and a short code (SEAD, CAS, DCA, OCA,
+// STRIKE) per subtask. Positions come from the global x and z of the focus, never a Unity world position.
 namespace NoCampaign.Commander
 {
     internal sealed class FocusOverlay
     {
         private const string LayerName = "NoCampaignFocusLayer";
-        private const float RingWidth = 2f;
-        private const float LabelSize = 14f;
+        private const float FocusRingWidth = 2f;
+        private const float SubtaskRingWidth = 1.5f;
+        private const float FocusLabelSize = 14f;
+        private const float SubtaskLabelSize = 11f;
         private const float LabelGap = 10f;
 
-        private static readonly Color Amber = new Color(1f, 0.549f, 0.102f, 0.95f);
+        private static readonly Color FocusColor = new Color(1f, 0.549f, 0.102f, 0.95f);
+        private static readonly Color SubtaskColor = new Color(1f, 0.78f, 0.42f, 0.9f);
         private static readonly Color PlateColor = new Color(0f, 0f, 0f, 0.6f);
 
-        /// <summary>One ring and its label; reused across refreshes and matched to a displayed state by position in the list.</summary>
-        private sealed class Entry
+        /// <summary>One marker to draw this refresh: the focus itself, or one of its subtasks.</summary>
+        private struct Spec
+        {
+            public bool IsSubtask;
+            public float X;
+            public float Z;
+            public float Radius;
+            public string Title;
+            public string Detail;
+        }
+
+        /// <summary>A ring and its label, reused across refreshes and matched to a spec by list position.</summary>
+        private sealed class Marker
         {
             public FocusRingGraphic Ring;
             public RectTransform LabelRoot;
             public Image Plate;
             public TextMeshProUGUI Text;
-            public string Label = string.Empty;
-            public string Reason = string.Empty;
-            public string Faction = string.Empty;
-            public int Revision = -1;
+            public string Title = string.Empty;
+            public string Detail = string.Empty;
+            public bool IsSubtask;
             public bool Shown;
         }
 
-        private readonly List<Entry> _entries = new List<Entry>();
+        private readonly List<Marker> _markers = new List<Marker>();
+        private readonly List<Spec> _specs = new List<Spec>();
         private DynamicMap _map;
         private RectTransform _layer;
         private Action _onMapChanged;
@@ -103,92 +117,128 @@ namespace NoCampaign.Commander
             float scale = _map.mapImage.transform.localScale.x;
             float inverse = scale > 1e-5f ? 1f / scale : 1f;
 
-            while (_entries.Count < states.Count)
+            BuildSpecs(states);
+
+            while (_markers.Count < _specs.Count)
             {
-                _entries.Add(CreateEntry());
+                _markers.Add(CreateMarker());
             }
 
-            while (_entries.Count > states.Count)
+            while (_markers.Count > _specs.Count)
             {
-                Entry extra = _entries[_entries.Count - 1];
-                _entries.RemoveAt(_entries.Count - 1);
-                if (extra.Ring != null) UnityEngine.Object.Destroy(extra.Ring.gameObject);
-                if (extra.LabelRoot != null) UnityEngine.Object.Destroy(extra.LabelRoot.gameObject);
+                Marker extra = _markers[_markers.Count - 1];
+                _markers.RemoveAt(_markers.Count - 1);
+                Destroy(extra);
             }
 
-            for (int i = 0; i < states.Count; i++)
+            for (int i = 0; i < _specs.Count; i++)
             {
-                CommanderFocusState state = states[i];
-                Entry entry = _entries[i];
+                Spec spec = _specs[i];
+                Marker marker = _markers[i];
 
-                if (!entry.Shown)
+                if (!marker.Shown)
                 {
-                    entry.Ring.enabled = true;
-                    entry.LabelRoot.gameObject.SetActive(true);
-                    entry.Shown = true;
+                    marker.Ring.enabled = true;
+                    marker.LabelRoot.gameObject.SetActive(true);
+                    marker.Shown = true;
                 }
 
-                Vector2 position = new Vector2(state.X, state.Z) * factor;
-                float radius = state.Radius * factor;
+                Vector2 position = new Vector2(spec.X, spec.Z) * factor;
+                float radius = spec.Radius * factor;
                 var ringPosition = new Vector3(position.x, position.y, 0f);
-                if (entry.Ring.rectTransform.localPosition != ringPosition)
+                if (marker.Ring.rectTransform.localPosition != ringPosition)
                 {
-                    entry.Ring.rectTransform.localPosition = ringPosition;
+                    marker.Ring.rectTransform.localPosition = ringPosition;
                 }
 
-                entry.Ring.Set(radius, RingWidth * inverse, Amber);
+                marker.Ring.Set(radius, (spec.IsSubtask ? SubtaskRingWidth : FocusRingWidth) * inverse,
+                    spec.IsSubtask ? SubtaskColor : FocusColor);
 
                 var labelPosition = new Vector3(position.x, position.y + radius + LabelGap * inverse, 0f);
-                if (entry.LabelRoot.localPosition != labelPosition)
+                if (marker.LabelRoot.localPosition != labelPosition)
                 {
-                    entry.LabelRoot.localPosition = labelPosition;
+                    marker.LabelRoot.localPosition = labelPosition;
                 }
 
                 var labelScale = new Vector3(inverse, inverse, 1f);
-                if (entry.LabelRoot.localScale != labelScale)
+                if (marker.LabelRoot.localScale != labelScale)
                 {
-                    entry.LabelRoot.localScale = labelScale;
+                    marker.LabelRoot.localScale = labelScale;
                 }
 
-                // A spectator's label names the faction; a member's own focus needs no name.
-                bool withFaction = !CommanderService.IsLocalFaction(state.Faction);
-                if (state.Label != entry.Label || state.Reason != entry.Reason || state.Revision != entry.Revision ||
-                    state.Faction != entry.Faction || entry.Text == null)
+                if (marker.IsSubtask != spec.IsSubtask || marker.Title != spec.Title || marker.Detail != spec.Detail ||
+                    marker.Text == null)
                 {
-                    entry.Label = state.Label;
-                    entry.Reason = state.Reason;
-                    entry.Revision = state.Revision;
-                    entry.Faction = state.Faction;
-                    ApplyText(entry, withFaction);
+                    marker.IsSubtask = spec.IsSubtask;
+                    marker.Title = spec.Title;
+                    marker.Detail = spec.Detail;
+                    ApplyText(marker);
+                }
+            }
+        }
+
+        /// <summary>Builds the flat list of markers to draw: each display's focus ring, then its subtask rings.</summary>
+        private void BuildSpecs(IReadOnlyList<CommanderFocusState> states)
+        {
+            _specs.Clear();
+            for (int i = 0; i < states.Count; i++)
+            {
+                CommanderFocusState state = states[i];
+                if (state == null) continue;
+
+                bool withFaction = !CommanderService.IsLocalFaction(state.Faction);
+                var focus = new Spec();
+                focus.IsSubtask = false;
+                focus.X = state.X;
+                focus.Z = state.Z;
+                focus.Radius = state.Radius;
+                focus.Title = withFaction && !string.IsNullOrEmpty(state.Faction)
+                    ? state.Faction + " \u00b7 " + state.Label
+                    : state.Label;
+                focus.Detail = state.Reason;
+                _specs.Add(focus);
+
+                if (state.Subtasks == null) continue;
+                for (int j = 0; j < state.Subtasks.Count; j++)
+                {
+                    CommanderSubtaskState subtask = state.Subtasks[j];
+                    if (subtask == null) continue;
+                    var spec = new Spec();
+                    spec.IsSubtask = true;
+                    spec.X = subtask.X;
+                    spec.Z = subtask.Z;
+                    spec.Radius = subtask.Radius;
+                    spec.Title = string.IsNullOrEmpty(subtask.Label) || subtask.Label == state.Label
+                        ? subtask.Code
+                        : subtask.Code + " \u00b7 " + subtask.Label;
+                    spec.Detail = string.Empty;
+                    _specs.Add(spec);
                 }
             }
         }
 
         private void HideAll()
         {
-            for (int i = 0; i < _entries.Count; i++)
+            for (int i = 0; i < _markers.Count; i++)
             {
-                Entry entry = _entries[i];
-                if (!entry.Shown) continue;
-                entry.Ring.enabled = false;
-                entry.LabelRoot.gameObject.SetActive(false);
-                entry.Shown = false;
+                Marker marker = _markers[i];
+                if (!marker.Shown) continue;
+                marker.Ring.enabled = false;
+                marker.LabelRoot.gameObject.SetActive(false);
+                marker.Shown = false;
             }
         }
 
-        private void ApplyText(Entry entry, bool withFaction)
+        private static void ApplyText(Marker marker)
         {
-            TextMeshProUGUI text = entry.Text;
+            TextMeshProUGUI text = marker.Text;
             if (text == null) return;
 
-            string label = entry.Label ?? string.Empty;
-            if (withFaction && !string.IsNullOrEmpty(entry.Faction))
-            {
-                label = entry.Faction + " · " + label;
-            }
-
-            string reason = entry.Reason ?? string.Empty;
-            text.text = string.IsNullOrEmpty(reason) ? label : label + "\n" + reason;
+            string title = marker.Title ?? string.Empty;
+            string detail = marker.Detail ?? string.Empty;
+            text.fontSize = marker.IsSubtask ? SubtaskLabelSize : FocusLabelSize;
+            text.color = marker.IsSubtask ? SubtaskColor : FocusColor;
+            text.text = string.IsNullOrEmpty(detail) ? title : title + "\n" + detail;
 
             try
             {
@@ -196,9 +246,9 @@ namespace NoCampaign.Commander
                 float width = Mathf.Ceil(size.x) + 6f;
                 float height = Mathf.Ceil(size.y) + 4f;
                 text.rectTransform.sizeDelta = new Vector2(width, height);
-                if (entry.Plate != null)
+                if (marker.Plate != null)
                 {
-                    entry.Plate.rectTransform.sizeDelta = new Vector2(width + 14f, height + 8f);
+                    marker.Plate.rectTransform.sizeDelta = new Vector2(width + 14f, height + 8f);
                 }
             }
             catch (Exception)
@@ -207,30 +257,36 @@ namespace NoCampaign.Commander
             }
         }
 
-        private Entry CreateEntry()
+        private Marker CreateMarker()
         {
-            var entry = new Entry();
+            var marker = new Marker();
 
-            entry.Ring = NewRect("Ring", _layer).gameObject.AddComponent<FocusRingGraphic>();
-            entry.Ring.raycastTarget = false;
+            marker.Ring = NewRect("Ring", _layer).gameObject.AddComponent<FocusRingGraphic>();
+            marker.Ring.raycastTarget = false;
 
-            entry.LabelRoot = NewRect("Label", _layer);
+            marker.LabelRoot = NewRect("Label", _layer);
 
-            entry.Plate = NewRect("Plate", entry.LabelRoot).gameObject.AddComponent<Image>();
-            entry.Plate.raycastTarget = false;
-            entry.Plate.color = PlateColor;
+            marker.Plate = NewRect("Plate", marker.LabelRoot).gameObject.AddComponent<Image>();
+            marker.Plate.raycastTarget = false;
+            marker.Plate.color = PlateColor;
 
-            RectTransform textRect = NewRect("Text", entry.LabelRoot);
-            entry.Text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
-            entry.Text.raycastTarget = false;
-            entry.Text.richText = false;
-            entry.Text.alignment = TextAlignmentOptions.Center;
-            entry.Text.fontSize = LabelSize;
-            entry.Text.color = Amber;
-            entry.Text.text = string.Empty;
-            ApplyHudStyle(entry.Text);
+            RectTransform textRect = NewRect("Text", marker.LabelRoot);
+            marker.Text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
+            marker.Text.raycastTarget = false;
+            marker.Text.richText = false;
+            marker.Text.alignment = TextAlignmentOptions.Center;
+            marker.Text.fontSize = FocusLabelSize;
+            marker.Text.color = FocusColor;
+            marker.Text.text = string.Empty;
+            ApplyHudStyle(marker.Text);
 
-            return entry;
+            return marker;
+        }
+
+        private static void Destroy(Marker marker)
+        {
+            if (marker.Ring != null) UnityEngine.Object.Destroy(marker.Ring.gameObject);
+            if (marker.LabelRoot != null) UnityEngine.Object.Destroy(marker.LabelRoot.gameObject);
         }
 
         private void Attach(DynamicMap map)
@@ -266,7 +322,8 @@ namespace NoCampaign.Commander
             }
 
             _layer = null;
-            _entries.Clear();
+            _markers.Clear();
+            _specs.Clear();
         }
 
         private static RectTransform NewRect(string name, Transform parent)

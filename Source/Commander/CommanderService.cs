@@ -27,6 +27,7 @@ namespace NoCampaign.Commander
         private static readonly List<ObjectiveInput> objectives = new List<ObjectiveInput>();
         private static readonly List<EnemyContactInput> enemies = new List<EnemyContactInput>();
         private static readonly List<OwnAssetInput> airbases = new List<OwnAssetInput>();
+        private static readonly List<OwnUnitInput> ownForces = new List<OwnUnitInput>();
         private static readonly List<MissionPosition.PositionResult> positions = new List<MissionPosition.PositionResult>();
 
         /// <summary>A client's copy of each faction's focus, keyed by faction name. Unused on the server.</summary>
@@ -284,10 +285,11 @@ namespace NoCampaign.Commander
                     FocusDecision decision = CommanderFocusModel.Evaluate(inputs, tuning);
 
                     FocusByHq[hq] = decision.Focus;
-                    if (decision.Changed)
+                    bool subtasksChanged = SubtasksDiffer(previous, decision.Focus);
+                    if (decision.Changed || subtasksChanged)
                     {
-                        SinceByHq[hq] = now;
-                        Announce(hq, decision);
+                        if (decision.Changed) SinceByHq[hq] = now;
+                        Announce(hq, decision, decision.Changed);
                     }
                 }
             }
@@ -301,7 +303,7 @@ namespace NoCampaign.Commander
             }
         }
 
-        private static void Announce(FactionHQ hq, FocusDecision decision)
+        private static void Announce(FactionHQ hq, FocusDecision decision, bool chatLine)
         {
             Focus focus = decision.Focus;
             CommanderFocusState state = null;
@@ -316,9 +318,9 @@ namespace NoCampaign.Commander
                 state = StateFor(hq);
                 Debug.Log("[NoCampaign] Commander " + hq.faction.factionName + ": priority " + focus.Label +
                     " (" + focus.Kind + ", score " + focus.Score.ToString("0.000") + ", " + focus.Reason + ")" +
-                    Factors(focus));
+                    Factors(focus) + Subtasks(focus));
 
-                if (Config.AnnounceInChat.Value)
+                if (chatLine && Config.AnnounceInChat.Value)
                 {
                     AnnounceInChat(hq, focus);
                 }
@@ -328,6 +330,38 @@ namespace NoCampaign.Commander
             {
                 CommanderNet.SendToHq(hq, state);
             }
+        }
+
+        private static string Subtasks(Focus focus)
+        {
+            if (focus.Subtasks.Count == 0) return string.Empty;
+            var builder = new System.Text.StringBuilder();
+            builder.Append(" tasks=[");
+            for (int i = 0; i < focus.Subtasks.Count; i++)
+            {
+                if (i > 0) builder.Append(", ");
+                builder.Append(focus.Subtasks[i].Code).Append(' ').Append(focus.Subtasks[i].Label);
+            }
+
+            return builder.Append(']').ToString();
+        }
+
+        /// <summary>True when the subtask list differs between two focuses (or one of them has none).</summary>
+        private static bool SubtasksDiffer(Focus left, Focus right)
+        {
+            int leftCount = left == null ? 0 : left.Subtasks.Count;
+            int rightCount = right == null ? 0 : right.Subtasks.Count;
+            if (leftCount != rightCount) return true;
+            for (int i = 0; i < leftCount; i++)
+            {
+                Subtask a = left.Subtasks[i];
+                Subtask b = right.Subtasks[i];
+                if (a.Kind != b.Kind || a.Code != b.Code || a.Label != b.Label ||
+                    a.Position.East != b.Position.East || a.Position.North != b.Position.North ||
+                    a.Radius != b.Radius || a.UnitId != b.UnitId) return true;
+            }
+
+            return false;
         }
 
         private static string Factors(Focus focus)
@@ -358,6 +392,7 @@ namespace NoCampaign.Commander
 
             string faction = FactionName(hq);
             string message = "COMMAND (" + faction + "): priority " + focus.Label + " - " + focus.Reason;
+            string tasks = TasksLine(faction, focus);
 
             IReadOnlyList<INetworkPlayer> players = manager.Server.AuthenticatedPlayers;
             for (int i = 0; i < players.Count; i++)
@@ -368,6 +403,7 @@ namespace NoCampaign.Commander
                 try
                 {
                     chat.RpcTargetServerMessage(networkPlayer, message, false);
+                    if (tasks != null) chat.RpcTargetServerMessage(networkPlayer, tasks, false);
                 }
                 catch (Exception exception)
                 {
@@ -378,6 +414,21 @@ namespace NoCampaign.Commander
                     }
                 }
             }
+        }
+
+        /// <summary>The second chat line naming the subtasks, or null when there are none.</summary>
+        private static string TasksLine(string faction, Focus focus)
+        {
+            if (focus.Subtasks.Count == 0) return null;
+            var builder = new System.Text.StringBuilder();
+            builder.Append("COMMAND (").Append(faction).Append("): tasks ");
+            for (int i = 0; i < focus.Subtasks.Count; i++)
+            {
+                if (i > 0) builder.Append("; ");
+                builder.Append(focus.Subtasks[i].Code).Append(' ').Append(focus.Subtasks[i].Label);
+            }
+
+            return builder.ToString();
         }
 
         /// <summary>True for a player in the focus's faction, and for a spectator (no faction) who watches both sides.</summary>
@@ -414,6 +465,7 @@ namespace NoCampaign.Commander
             inputs.FreeAiSlots = FreeAiSlots(hq);
 
             GatherAirbases(hq, inputs);
+            GatherOwnForces(hq, inputs);
             GatherEnemies(hq, inputs);
             GatherObjectives(hq, inputs);
             return inputs;
@@ -496,7 +548,46 @@ namespace NoCampaign.Commander
                 contact.UnitId = pair.Key.Id;
                 contact.Position = new MapPos(position.x, position.z);
                 contact.StrategicPriority = info.GetStrategicPriority();
+                contact.Class = Classify(unit);
                 inputs.Enemies.Add(contact);
+            }
+        }
+
+        /// <summary>What an enemy contact is for tasking: air defence first, then ship, ground, air.</summary>
+        private static EnemyClass Classify(Unit unit)
+        {
+            float antiAir = unit.definition != null ? unit.definition.roleIdentity.antiAir : 0f;
+            if (antiAir >= 0.2f) return EnemyClass.AirDefence;
+            if (unit is Ship) return EnemyClass.Ship;
+            if (unit is GroundVehicle) return EnemyClass.Ground;
+            if (unit is Aircraft) return EnemyClass.Air;
+            return EnemyClass.Other;
+        }
+
+        private static void GatherOwnForces(FactionHQ hq, CommanderInputs inputs)
+        {
+            ownForces.Clear();
+            foreach (GroundVehicle vehicle in hq.GetActiveGroundVehicles())
+            {
+                if (vehicle == null || vehicle.disabled) continue;
+                var unit = new OwnUnitInput();
+                unit.Name = vehicle.unitName ?? string.Empty;
+                GlobalPosition position = vehicle.GlobalPosition();
+                unit.Position = new MapPos(position.x, position.z);
+                unit.IsGround = true;
+                inputs.OwnForces.Add(unit);
+            }
+
+            foreach (Unit unit in UnitRegistry.allUnits)
+            {
+                var ship = unit as Ship;
+                if (ship == null || ship.disabled || ship.NetworkHQ != hq) continue;
+                var own = new OwnUnitInput();
+                own.Name = ship.unitName ?? string.Empty;
+                GlobalPosition position = ship.GlobalPosition();
+                own.Position = new MapPos(position.x, position.z);
+                own.IsGround = false;
+                inputs.OwnForces.Add(own);
             }
         }
 
@@ -555,9 +646,19 @@ namespace NoCampaign.Commander
         {
             if (ReferenceEquals(left, right)) return true;
             if (left == null || right == null) return false;
-            return left.Revision == right.Revision && left.Kind == right.Kind && left.X == right.X &&
-                   left.Z == right.Z && left.Radius == right.Radius && left.Label == right.Label &&
-                   left.Reason == right.Reason && left.Faction == right.Faction;
+            if (left.Revision != right.Revision || left.Kind != right.Kind || left.X != right.X ||
+                left.Z != right.Z || left.Radius != right.Radius || left.Label != right.Label ||
+                left.Reason != right.Reason || left.Faction != right.Faction) return false;
+            if (left.Subtasks.Count != right.Subtasks.Count) return false;
+            for (int i = 0; i < left.Subtasks.Count; i++)
+            {
+                CommanderSubtaskState a = left.Subtasks[i];
+                CommanderSubtaskState b = right.Subtasks[i];
+                if (a.Kind != b.Kind || a.Code != b.Code || a.Label != b.Label || a.X != b.X || a.Z != b.Z ||
+                    a.Radius != b.Radius || a.UnitId != b.UnitId) return false;
+            }
+
+            return true;
         }
     }
 }

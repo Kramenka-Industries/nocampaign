@@ -37,6 +37,11 @@ commander that picks a priority focus for each faction and tells the players wha
 - **Players see it.** A read-only amber ring and a label (`PRIORITY · <name>` and the reason) appear
   on the full map and minimap for the local faction. They are not drawings: no eraser, no undo, no
   channel.
+- **Subtasks say how.** Each focus is split into up to three tasks, like a high command would:
+  `OCA`/`STRIKE` the objective itself, `SEAD` the air defence around it, `CAS` enemy ground near the
+  focus or near our own troops, and a `DCA` air screen over the launch base. Each is a smaller ring
+  and a short code label on the map, named in a second chat line, and logged. See
+  [docs/SUBTASKS.md](docs/SUBTASKS.md).
 - **Players hear their own side.** Each focus change is announced in server chat as
   `COMMAND (<faction>): priority <name> - <reason>` to that faction's players and to spectators;
   a player in the other faction never sees it. Unmodified clients get the line too.

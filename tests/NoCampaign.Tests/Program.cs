@@ -13,6 +13,7 @@ namespace NoCampaign.Tests
         private static int Main()
         {
             Run("focus model", CommanderFocusTests.Run);
+            Run("subtasks", CommanderSubtaskTests.Run);
             Run("focus state", CommanderFocusStateTests.Run);
 
             Console.WriteLine();

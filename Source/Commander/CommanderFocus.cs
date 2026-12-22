@@ -14,6 +14,48 @@ namespace NoCampaign.Commander
         Defend = 1,
     }
 
+    /// <summary>The kind of task a subtask asks for, a small vocabulary of real air-campaign tasks.</summary>
+    public enum SubtaskKind : byte
+    {
+        /// <summary>Offensive counter-air: attack the objective's own airbase or aircraft.</summary>
+        Oca = 0,
+
+        /// <summary>Strike the objective's ground or surface targets.</summary>
+        Strike = 1,
+
+        /// <summary>Suppress enemy air defences near the focus.</summary>
+        Sead = 2,
+
+        /// <summary>Close air support against enemy ground forces near the focus or our own troops.</summary>
+        Cas = 3,
+
+        /// <summary>Defensive counter-air: an air screen over one of our own airbases.</summary>
+        Dca = 4,
+    }
+
+    /// <summary>One of the (at most three) tasks the commander sets to reach the focus.</summary>
+    public sealed class Subtask
+    {
+        /// <summary>Stable across ticks while the same target stays picked, so the map can diff it.</summary>
+        public string Id = string.Empty;
+
+        public SubtaskKind Kind;
+
+        /// <summary>Short code shown on the map: OCA, STRIKE, SEAD, CAS, DCA.</summary>
+        public string Code = string.Empty;
+
+        /// <summary>What or where, short: "enemy AD", "armour", or an airbase's name.</summary>
+        public string Label = string.Empty;
+
+        /// <summary>Why, for the log: "destroy air defence".</summary>
+        public string Reason = string.Empty;
+
+        public MapPos Position;
+        public float Radius;
+        public uint UnitId;
+        public float Score;
+    }
+
     /// <summary>A point on the map in metres: the game's global x (east) and z (north). Never a Unity world position.</summary>
     public struct MapPos
     {
@@ -77,6 +119,9 @@ namespace NoCampaign.Commander
         public uint UnitId;
         public float Score;
         public List<FactorRow> Factors = new List<FactorRow>();
+
+        /// <summary>The tasks set to reach this focus, most important first, at most three.</summary>
+        public List<Subtask> Subtasks = new List<Subtask>();
     }
 
     /// <summary>The model's answer for one evaluation: the focus, whether it changed, and the ranking it came from.</summary>

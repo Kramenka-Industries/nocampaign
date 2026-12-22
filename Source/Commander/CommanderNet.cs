@@ -20,7 +20,7 @@ namespace NoCampaign.Commander
         public byte Protocol;
     }
 
-    /// <summary>One faction's focus, or a clear for that faction when <see cref="Revision"/> is 0.</summary>
+    /// <summary>One faction's focus, or a clear for that faction when <see cref="Revision"/> is 0, with its subtasks.</summary>
     internal struct CommanderFocusMessage
     {
         public byte Protocol;
@@ -34,6 +34,18 @@ namespace NoCampaign.Commander
         public string Faction;
         public string Label;
         public string Reason;
+        public CommanderSubtaskMessage[] Subtasks;
+    }
+
+    internal struct CommanderSubtaskMessage
+    {
+        public byte Kind;
+        public float X;
+        public float Z;
+        public float Radius;
+        public uint UnitId;
+        public string Code;
+        public string Label;
     }
 
     internal static class CommanderNet
@@ -218,6 +230,30 @@ namespace NoCampaign.Commander
             message.UnitId = state.UnitId;
             message.Label = state.Label;
             message.Reason = state.Reason;
+            int count = state.Subtasks == null
+                ? 0
+                : state.Subtasks.Count > CommanderFocusState.MaxSubtasks ? CommanderFocusState.MaxSubtasks : state.Subtasks.Count;
+            if (count == 0) return message;
+
+            message.Subtasks = new CommanderSubtaskMessage[count];
+            for (int i = 0; i < count; i++)
+            {
+                CommanderSubtaskState subtask = state.Subtasks[i];
+                var wire = new CommanderSubtaskMessage();
+                if (subtask != null)
+                {
+                    wire.Kind = (byte)subtask.Kind;
+                    wire.X = subtask.X;
+                    wire.Z = subtask.Z;
+                    wire.Radius = subtask.Radius;
+                    wire.UnitId = subtask.UnitId;
+                    wire.Code = subtask.Code;
+                    wire.Label = subtask.Label;
+                }
+
+                message.Subtasks[i] = wire;
+            }
+
             return message;
         }
 
@@ -234,6 +270,21 @@ namespace NoCampaign.Commander
             writer.WriteString(message.Faction ?? string.Empty, CommanderFocusState.MaxFaction);
             writer.WriteString(message.Label ?? string.Empty, CommanderFocusState.MaxLabel);
             writer.WriteString(message.Reason ?? string.Empty, CommanderFocusState.MaxReason);
+            int count = message.Subtasks == null
+                ? 0
+                : message.Subtasks.Length > CommanderFocusState.MaxSubtasks ? CommanderFocusState.MaxSubtasks : message.Subtasks.Length;
+            writer.WriteByte((byte)count);
+            for (int i = 0; i < count; i++)
+            {
+                CommanderSubtaskMessage subtask = message.Subtasks[i];
+                writer.WriteByte(subtask.Kind);
+                writer.WriteSingle(subtask.X);
+                writer.WriteSingle(subtask.Z);
+                writer.WriteSingle(subtask.Radius);
+                writer.WriteUInt32(subtask.UnitId);
+                writer.WriteString(subtask.Code ?? string.Empty, CommanderFocusState.MaxCode);
+                writer.WriteString(subtask.Label ?? string.Empty, CommanderFocusState.MaxSubtaskLabel);
+            }
         }
 
         private static CommanderFocusMessage Read(NetworkReader reader)
@@ -250,6 +301,22 @@ namespace NoCampaign.Commander
             message.Faction = reader.ReadString(CommanderFocusState.MaxFaction);
             message.Label = reader.ReadString(CommanderFocusState.MaxLabel);
             message.Reason = reader.ReadString(CommanderFocusState.MaxReason);
+            int count = reader.ReadByte();
+            if (count > CommanderFocusState.MaxSubtasks) count = CommanderFocusState.MaxSubtasks;
+            message.Subtasks = new CommanderSubtaskMessage[count];
+            for (int i = 0; i < count; i++)
+            {
+                var subtask = new CommanderSubtaskMessage();
+                subtask.Kind = reader.ReadByte();
+                subtask.X = reader.ReadSingle();
+                subtask.Z = reader.ReadSingle();
+                subtask.Radius = reader.ReadSingle();
+                subtask.UnitId = reader.ReadUInt32();
+                subtask.Code = reader.ReadString(CommanderFocusState.MaxCode);
+                subtask.Label = reader.ReadString(CommanderFocusState.MaxSubtaskLabel);
+                message.Subtasks[i] = subtask;
+            }
+
             return message;
         }
 
@@ -278,6 +345,22 @@ namespace NoCampaign.Commander
             state.Faction = faction;
             state.Label = message.Label ?? string.Empty;
             state.Reason = message.Reason ?? string.Empty;
+            if (message.Subtasks != null)
+            {
+                for (int i = 0; i < message.Subtasks.Length && state.Subtasks.Count < CommanderFocusState.MaxSubtasks; i++)
+                {
+                    CommanderSubtaskMessage wire = message.Subtasks[i];
+                    var subtask = new CommanderSubtaskState();
+                    subtask.Kind = (SubtaskKind)wire.Kind;
+                    subtask.X = wire.X;
+                    subtask.Z = wire.Z;
+                    subtask.Radius = wire.Radius;
+                    subtask.UnitId = wire.UnitId;
+                    subtask.Code = wire.Code ?? string.Empty;
+                    subtask.Label = wire.Label ?? string.Empty;
+                    state.Subtasks.Add(subtask);
+                }
+            }
 
             string error;
             if (!CommanderFocusState.TryValidate(state, out error))

@@ -326,3 +326,31 @@ for them; a `Player` who has not joined a faction yet has `HQ == null` and behav
 
 **Consequences.** A spectator sees both rings (faction-prefixed) and both chat lines; joining a faction narrows
 both to that faction. Protocol version is now 2, so a mixed-version pair sends nothing rather than mis-decoding.
+
+---
+
+## D-015 A focus carries up to three subtasks, derived from the same inputs
+
+**Date:** 2026-12-22
+
+**Context.** A focus alone ("priority Feldspar") says nothing about what to do about it. A real high command
+splits an objective into tasks: strike the target, suppress the air defence around it, support the troops,
+screen the base. The game has no such vocabulary; `FactionHQ` only sorts airbases and spawns aircraft, and
+`ObjectiveType` names mission conditions, not tasks.
+
+**Decision.** A pure `CommanderSubtaskModel` derives at most three tasks per focus from the same inputs the
+focus is scored from: a strike (`OCA` for a `CaptureAirbase` objective, `STRIKE` otherwise), `SEAD` on the
+highest-value air-defence contact within 12 km, `CAS` on enemy ground near the focus or near our own ground
+units and ships, and a `DCA` air screen over the nearest launch-capable airbase. A defend focus leads with the
+screen. Tasks are ordered by a fixed weight (plus a small strategic-priority bonus), cut to three, and given a
+stable id (`sead:<unit>`, `cas:<unit>`, `dca:<base>`, `strike:<focus>`). Enemy contacts are classified from
+the game's own data (`definition.roleIdentity.antiAir >= 0.2` is air defence, then ship, ground, air).
+
+Subtasks travel with the focus state (protocol 3), are drawn as smaller rings with a short code label on the
+map, are named in the second chat line of a focus change, and are logged. A subtask change inside an unchanged
+focus bumps the revision and is republished without a chat line; the focus hold is not reset by it.
+
+**Consequences.** Subtasks change meaning for the AI only once slice 2 tasks flights by them; until then they
+are the commander's stated plan and the players' instructions. The weights and 12 km search radius are tuning
+defaults (`CommanderTuning`), not yet config keys. A mission with no objectives and no threatened base still
+has no focus and so no subtasks.

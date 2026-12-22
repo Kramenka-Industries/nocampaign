@@ -1,16 +1,32 @@
 // The focus as it is stored for display, sent over the game's connection and validated on arrival.
 // Bounds are checked on both sides: a bad payload is dropped, never drawn or logged raw.
 // Positions are GlobalPosition (metres relative to the planet), never Unity world positions.
-// One state belongs to one faction (its short name), so a spectator can hold one per side.
+// One state belongs to one faction (its short name), so a spectator can hold one per side, and carries the
+// faction's up to three subtasks.
 namespace NoCampaign.Commander
 {
+    /// <summary>One subtask as it is drawn and sent: kind, short code, a label, and where it is.</summary>
+    public sealed class CommanderSubtaskState
+    {
+        public SubtaskKind Kind;
+        public string Code = string.Empty;
+        public string Label = string.Empty;
+        public float X;
+        public float Z;
+        public float Radius;
+        public uint UnitId;
+    }
+
     public sealed class CommanderFocusState
     {
-        /// <summary>2 adds the faction name, so a spectator can hold one state per faction.</summary>
-        public const byte CurrentProtocol = 2;
+        /// <summary>3 adds the subtask list.</summary>
+        public const byte CurrentProtocol = 3;
         public const int MaxLabel = CommanderFocusModel.MaxLabel;
         public const int MaxReason = CommanderFocusModel.MaxReason;
         public const int MaxFaction = 32;
+        public const int MaxSubtasks = CommanderSubtaskModel.MaxSubtasks;
+        public const int MaxCode = CommanderSubtaskModel.MaxCode;
+        public const int MaxSubtaskLabel = CommanderSubtaskModel.MaxLabel;
         public const float MinRadius = 100f;
         public const float MaxRadius = 200000f;
 
@@ -31,6 +47,9 @@ namespace NoCampaign.Commander
         public string Label = string.Empty;
         public string Reason = string.Empty;
 
+        /// <summary>Up to three tasks set to reach this focus, most important first.</summary>
+        public System.Collections.Generic.List<CommanderSubtaskState> Subtasks = new System.Collections.Generic.List<CommanderSubtaskState>();
+
         /// <summary>Builds the display state for a decision. The state is valid: radius, text and coordinates are clamped.</summary>
         public static CommanderFocusState FromFocus(Focus focus, int revision, string faction)
         {
@@ -46,6 +65,21 @@ namespace NoCampaign.Commander
             state.Faction = CommanderText.Clamp(faction, MaxFaction);
             state.Label = CommanderText.Clamp(focus.Label, MaxLabel);
             state.Reason = CommanderText.Clamp(focus.Reason, MaxReason);
+            for (int i = 0; i < focus.Subtasks.Count && i < MaxSubtasks; i++)
+            {
+                Subtask task = focus.Subtasks[i];
+                if (task == null) continue;
+                var subtask = new CommanderSubtaskState();
+                subtask.Kind = task.Kind;
+                subtask.Code = CommanderText.Clamp(task.Code, MaxCode);
+                subtask.Label = CommanderText.Clamp(task.Label, MaxSubtaskLabel);
+                subtask.X = task.Position.East;
+                subtask.Z = task.Position.North;
+                subtask.Radius = ClampRadius(task.Radius);
+                subtask.UnitId = task.UnitId;
+                state.Subtasks.Add(subtask);
+            }
+
             return state;
         }
 
@@ -98,6 +132,58 @@ namespace NoCampaign.Commander
                 return false;
             }
 
+            string subtaskError;
+            if (!TryValidateSubtasks(state, out subtaskError))
+            {
+                error = subtaskError;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool TryValidateSubtasks(CommanderFocusState state, out string error)
+        {
+            error = string.Empty;
+            if (state.Subtasks == null) return true;
+            if (state.Subtasks.Count > MaxSubtasks)
+            {
+                error = "too many subtasks";
+                return false;
+            }
+
+            for (int i = 0; i < state.Subtasks.Count; i++)
+            {
+                CommanderSubtaskState subtask = state.Subtasks[i];
+                if (subtask == null)
+                {
+                    error = "null subtask";
+                    return false;
+                }
+
+                if (subtask.Kind != SubtaskKind.Oca && subtask.Kind != SubtaskKind.Strike &&
+                    subtask.Kind != SubtaskKind.Sead && subtask.Kind != SubtaskKind.Cas &&
+                    subtask.Kind != SubtaskKind.Dca)
+                {
+                    error = "unknown subtask kind";
+                    return false;
+                }
+
+                if (!CommanderText.Finite(subtask.X) || !CommanderText.Finite(subtask.Z) ||
+                    !CommanderText.Finite(subtask.Radius) || subtask.Radius < MinRadius || subtask.Radius > MaxRadius)
+                {
+                    error = "subtask position or radius out of range";
+                    return false;
+                }
+
+                if ((subtask.Code ?? string.Empty).Length > MaxCode ||
+                    (subtask.Label ?? string.Empty).Length > MaxSubtaskLabel)
+                {
+                    error = "subtask text too long";
+                    return false;
+                }
+            }
+
             return true;
         }
 
@@ -116,6 +202,21 @@ namespace NoCampaign.Commander
             copy.Faction = CommanderText.Clamp(state.Faction, MaxFaction);
             copy.Label = CommanderText.Clamp(state.Label, MaxLabel);
             copy.Reason = CommanderText.Clamp(state.Reason, MaxReason);
+            for (int i = 0; i < state.Subtasks.Count && i < MaxSubtasks; i++)
+            {
+                CommanderSubtaskState subtask = state.Subtasks[i];
+                if (subtask == null) continue;
+                var kept = new CommanderSubtaskState();
+                kept.Kind = subtask.Kind;
+                kept.Code = CommanderText.Clamp(subtask.Code, MaxCode);
+                kept.Label = CommanderText.Clamp(subtask.Label, MaxSubtaskLabel);
+                kept.X = subtask.X;
+                kept.Z = subtask.Z;
+                kept.Radius = ClampRadius(subtask.Radius);
+                kept.UnitId = subtask.UnitId;
+                copy.Subtasks.Add(kept);
+            }
+
             return copy;
         }
 

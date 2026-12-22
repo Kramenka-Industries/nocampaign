@@ -1,0 +1,211 @@
+using NoCampaign.Commander;
+
+namespace NoCampaign.Tests
+{
+    /// <summary>How the commander splits a focus into tasks: which tasks appear, where, and how many.</summary>
+    internal static class CommanderSubtaskTests
+    {
+        private const float Now = 1000f;
+
+        internal static void Run()
+        {
+            AnObjectiveFocusAlwaysHasAStrike();
+            CaptureAirbaseIsTaskedAsOca();
+            AirDefenceNearTheFocusAddsSead();
+            GroundNearTheFocusAddsCas();
+            GroundNearOurOwnTroopsAddsCas();
+            ALaunchBaseGetsAnAirScreen();
+            NoMoreThanThreeSubtasks();
+            ADefendedBaseIsTaskedAsDcaFirst();
+            NoFocusMeansNoSubtasks();
+            SubtasksAreDeterministic();
+        }
+
+        private static void AnObjectiveFocusAlwaysHasAStrike()
+        {
+            Focus focus = FocusFor(Objective("alpha", 0f));
+            Program.Check(focus.Subtasks.Count >= 1, "a strike task exists");
+            Program.Equal(SubtaskKind.Strike, focus.Subtasks[0].Kind, "attack objective is a strike");
+            Program.Equal("STRIKE", focus.Subtasks[0].Code, "strike code");
+            Program.Equal("alpha", focus.Subtasks[0].Label, "strike label is the objective");
+            Program.Equal(FocusKind.Objective, focus.Kind, "objective focus");
+        }
+
+        private static void CaptureAirbaseIsTaskedAsOca()
+        {
+            Focus focus = FocusFor(Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase));
+            Program.Equal(SubtaskKind.Oca, focus.Subtasks[0].Kind, "capturing an airbase is OCA");
+            Program.Equal("OCA", focus.Subtasks[0].Code, "oca code");
+        }
+
+        private static void AirDefenceNearTheFocusAddsSead()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 11, Position = new MapPos(2000f, 0f), StrategicPriority = 1f, Class = EnemyClass.AirDefence,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask sead = Find(focus, SubtaskKind.Sead);
+            Program.Check(sead != null, "SEAD task exists for an air-defence contact near the focus");
+            Program.Equal("SEAD", sead.Code, "sead code");
+            Program.Equal(11u, sead.UnitId, "sead targets the contact's unit");
+            Program.Equal(2000f, sead.Position.East, "sead at the contact");
+        }
+
+        private static void GroundNearTheFocusAddsCas()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 12, Position = new MapPos(-1500f, 500f), StrategicPriority = 1f, Class = EnemyClass.Ground,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask cas = Find(focus, SubtaskKind.Cas);
+            Program.Check(cas != null, "CAS task exists for ground near the focus");
+            Program.Equal("CAS", cas.Code, "cas code");
+            Program.Equal(12u, cas.UnitId, "cas targets the contact");
+        }
+
+        private static void GroundNearOurOwnTroopsAddsCas()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.OwnForces.Add(new OwnUnitInput { Name = "convoy", Position = new MapPos(20000f, 0f), IsGround = true });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 13, Position = new MapPos(24000f, 0f), StrategicPriority = 1f, Class = EnemyClass.Ground,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask cas = Find(focus, SubtaskKind.Cas);
+            Program.Check(cas != null, "CAS task exists for ground next to our own troops");
+            Program.Equal(13u, cas.UnitId, "cas targets the contact near our troops");
+        }
+
+        private static void ALaunchBaseGetsAnAirScreen()
+        {
+            Focus focus = FocusFor(Objective("alpha", 0f));
+            Subtask dca = Find(focus, SubtaskKind.Dca);
+            Program.Check(dca != null, "an air screen is tasked over the launch base");
+            Program.Equal("DCA", dca.Code, "dca code");
+            Program.Equal("Base", dca.Label, "screen names the base");
+        }
+
+        private static void NoMoreThanThreeSubtasks()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 21, Position = new MapPos(1000f, 0f), StrategicPriority = 1f, Class = EnemyClass.AirDefence,
+            });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 22, Position = new MapPos(-1000f, 0f), StrategicPriority = 1f, Class = EnemyClass.Ground,
+            });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 23, Position = new MapPos(0f, 1000f), StrategicPriority = 1f, Class = EnemyClass.Air,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Check(focus.Subtasks.Count <= CommanderSubtaskModel.MaxSubtasks, "at most three subtasks");
+            Program.Equal(3, focus.Subtasks.Count, "all three tasks filled");
+            Program.Check(focus.Subtasks[0].Kind == SubtaskKind.Oca || focus.Subtasks[0].Kind == SubtaskKind.Strike,
+                "the strike is the top task");
+        }
+
+        private static void ADefendedBaseIsTaskedAsDcaFirst()
+        {
+            CommanderInputs inputs = new CommanderInputs();
+            inputs.Now = Now;
+            inputs.FreeAiSlots = 1;
+            inputs.Airbases.Add(new OwnAssetInput { Name = "Feldspar", Position = new MapPos(0f, 0f), CanLaunch = true });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 31, Position = new MapPos(1000f, 0f), StrategicPriority = 1f, Class = EnemyClass.Ground,
+            });
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 32, Position = new MapPos(3000f, 0f), StrategicPriority = 1f, Class = EnemyClass.AirDefence,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Equal(FocusKind.Defend, focus.Kind, "a threatened base is a defend focus");
+            Program.Equal(SubtaskKind.Dca, focus.Subtasks[0].Kind, "the screen comes first when defending");
+            Program.Check(Find(focus, SubtaskKind.Sead) != null, "sead against the guns near the base");
+            Program.Check(Find(focus, SubtaskKind.Cas) != null, "cas against the troops near the base");
+        }
+
+        private static void NoFocusMeansNoSubtasks()
+        {
+            var decision = CommanderFocusModel.Evaluate(new CommanderInputs { Now = Now }, new CommanderTuning());
+            Program.Check(decision.Focus == null, "no focus");
+        }
+
+        private static void SubtasksAreDeterministic()
+        {
+            CommanderInputs first = Base(Objective("alpha", 0f));
+            first.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 41, Position = new MapPos(1000f, 0f), StrategicPriority = 1f, Class = EnemyClass.AirDefence,
+            });
+            Focus one = CommanderFocusModel.Evaluate(first, new CommanderTuning()).Focus;
+
+            CommanderInputs second = Base(Objective("alpha", 0f));
+            second.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 41, Position = new MapPos(1000f, 0f), StrategicPriority = 1f, Class = EnemyClass.AirDefence,
+            });
+            Focus two = CommanderFocusModel.Evaluate(second, new CommanderTuning()).Focus;
+
+            Program.Equal(one.Subtasks.Count, two.Subtasks.Count, "same subtask count");
+            for (int i = 0; i < one.Subtasks.Count; i++)
+            {
+                Program.Equal(one.Subtasks[i].Id, two.Subtasks[i].Id, "same subtask order");
+                Program.Equal(one.Subtasks[i].Kind, two.Subtasks[i].Kind, "same subtask kind");
+            }
+        }
+
+        private static Focus FocusFor(ObjectiveInput objective)
+        {
+            CommanderInputs inputs = Base(objective);
+            return CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+        }
+
+        private static CommanderInputs Base(ObjectiveInput objective)
+        {
+            var inputs = new CommanderInputs();
+            inputs.Now = Now;
+            inputs.FreeAiSlots = 1;
+            // The launch base sits far off so an objective focus is the one under test, not a defence of the base.
+            inputs.Airbases.Add(new OwnAssetInput { Name = "Base", Position = new MapPos(0f, -50000f), CanLaunch = true });
+            inputs.Objectives.Add(objective);
+            return inputs;
+        }
+
+        private static ObjectiveInput Objective(string id, float radius, int type = CommanderObjectiveTypes.DestroyUnits)
+        {
+            var objective = new ObjectiveInput();
+            objective.Id = id;
+            objective.Label = id;
+            objective.Type = type;
+            objective.Position = new MapPos(0f, 0f);
+            objective.Radius = radius;
+            objective.HasPosition = true;
+            objective.FactionMatches = true;
+            return objective;
+        }
+
+        private static Subtask Find(Focus focus, SubtaskKind kind)
+        {
+            for (int i = 0; i < focus.Subtasks.Count; i++)
+            {
+                if (focus.Subtasks[i].Kind == kind) return focus.Subtasks[i];
+            }
+
+            return null;
+        }
+    }
+}
