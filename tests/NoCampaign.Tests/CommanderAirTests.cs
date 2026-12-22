@@ -18,26 +18,43 @@ namespace NoCampaign.Tests
             TheStandOffPointIsOnTheLineOut();
             StandOffNeedsTheAircraftAtTheRange();
             TheOverpassWaitsForThePicture();
-            ASeadSortieNeedsAntiRadarMissiles();
+            ASeadSortieNeedsAntiRadarAndAJammer();
+            ASeadSortieNeedsBothHalves();
             AStrikeNeedsStrikeOrdnance();
             CapAndDcaGoToAnAirToAirFighter();
             CapPrefersTheLongerReach();
         }
 
-        private static void ASeadSortieNeedsAntiRadarMissiles()
+        private static void ASeadSortieNeedsAntiRadarAndAJammer()
         {
             var options = new List<AircraftOption>
             {
                 Aircraft("cricket", 25f, Loadout(0, scanner: 2)),
                 Aircraft("brawler", 90f, Loadout(0, groundAttack: 8)),
-                Aircraft("seadjet", 100f, Loadout(0, antiRadar: 2)),
-                Aircraft("ifrit", 160f, Loadout(0, antiRadar: 4, shortA2A: 2)),
+                Aircraft("arad_only", 80f, Loadout(0, antiRadar: 2)),
+                Aircraft("jam_only", 85f, Loadout(0, jammer: 1)),
+                Aircraft("seadjet", 100f, Loadout(0, antiRadar: 2, jammer: 1)),
+                Aircraft("ifrit", 160f, Loadout(0, antiRadar: 4, jammer: 1, shortA2A: 2)),
             };
 
             AirChoice choice = CommanderAirModel.Choose(FlightTaskKind.Sead, options);
             Program.Check(choice != null, "a SEAD sortie is chosen");
-            Program.Equal("seadjet", choice.Aircraft.Id, "the cheapest anti-radar aircraft flies SEAD");
+            Program.Equal("seadjet", choice.Aircraft.Id, "the cheapest aircraft with anti-radar and a jammer flies SEAD");
             Program.Equal(2, choice.Loadout.AntiRadarCount, "it carries anti-radar missiles");
+            Program.Equal(1, choice.Loadout.JammerCount, "and an active jammer");
+            Program.Check(choice.Reason.Contains("jammer"), "the reason names the jammer");
+        }
+
+        private static void ASeadSortieNeedsBothHalves()
+        {
+            var options = new List<AircraftOption>
+            {
+                Aircraft("arad_only", 80f, Loadout(0, antiRadar: 4)),
+                Aircraft("jam_only", 85f, Loadout(0, jammer: 2)),
+            };
+
+            Program.Check(CommanderAirModel.Choose(FlightTaskKind.Sead, options) == null,
+                "anti-radar without a jammer, or a jammer without anti-radar, does not fly SEAD");
         }
 
         private static void AStrikeNeedsStrikeOrdnance()
@@ -232,7 +249,7 @@ namespace NoCampaign.Tests
         }
 
         private static AirLoadoutOption Loadout(int index, int scanner = 0, int groundAttack = 0, int shortA2A = 0,
-            int longA2A = 0, float groundPower = 0f, int antiRadar = 0)
+            int longA2A = 0, float groundPower = 0f, int antiRadar = 0, int jammer = 0)
         {
             var loadout = new AirLoadoutOption();
             loadout.Index = index;
@@ -246,6 +263,8 @@ namespace NoCampaign.Tests
             loadout.A2APower = shortA2A + longA2A;
             loadout.AntiRadarCount = antiRadar;
             loadout.AntiRadarPower = antiRadar;
+            loadout.JammerCount = jammer;
+            loadout.JammerPower = jammer;
             return loadout;
         }
     }

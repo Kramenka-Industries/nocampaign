@@ -15,7 +15,7 @@ score first:
 | `Scout` | the `SCOUT` subtask or the `SCOUT` preparation | carries **recon/scanner missiles** (Eyeball Mk.II) | takes a stand-off picture from 20 km first, then overflies the square to pre-spot it (see below) |
 | `HuntTbm` | the `TBM` preparation | ground-attack weapons | flies to the launcher's area and attacks enemy TBM launchers there |
 | `HuntAbl` | the `ABL` preparation | both **short- and long-range A2A** missiles | flies to the laser aircraft's area and attacks enemy airborne-laser aircraft there |
-| `Sead` | the `SEAD` subtask or the `DEAD` preparation | **anti-radar** missiles (ARAD) | attacks enemy surface air-defence units in its area |
+| `Sead` | the `SEAD` subtask or the `DEAD` preparation | **anti-radar** missiles (ARAD) **and** an active/offensive jammer pod | attacks enemy surface air-defence units in its area; the jammer blinds the emitter while the ARAD kills it |
 | `Strike` | the `OCA`, `SEIZE` or `STRIKE` subtask | **strike ordnance** (bombs, anti-surface missiles) | attacks ground/surface units at the objective |
 | `Cap` | the `CAP` subtask | **air-to-air** missiles (longer reach preferred) | holds over the area and intercepts enemy aircraft |
 | `Dca` | the `DCA` subtask | **air-to-air** missiles | holds over the screened base/force and intercepts enemy aircraft near it |
@@ -49,7 +49,7 @@ Rules — **cheapest aircraft that can do the job**, loadout strength only break
 | Scout | a loadout with a scanner missile | CI-22 Cricket, SAH-46 Chicane, A-19 Brawler |
 | HuntTbm | a loadout with any ground-attack weapon | A-19 Brawler, SAH-46 Chicane |
 | HuntAbl | a loadout with **both** short and long range A2A | FS-12 Revoker, FS-20 Vortex, KR-67 Ifrit |
-| Sead | a loadout with **anti-radar** missiles | aircraft that can carry ARAD-116 |
+| Sead | a loadout with **both** anti-radar missiles and an active jammer (`WeaponInfo.jammer`, e.g. the radar jamming pod) | aircraft that can carry ARAD-116 plus a jamming pod |
 | Strike | a loadout with ground-attack ordnance | A-19 Brawler, SAH-46 Chicane, SFB-81 Darkreach |
 | Cap / Dca | a loadout with any air-to-air missile (CAP prefers longer reach) | FS-12 Revoker, FS-20 Vortex, KR-67 Ifrit |
 

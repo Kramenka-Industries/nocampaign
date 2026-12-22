@@ -790,6 +790,14 @@ namespace NoCampaign.Commander
 
                 if (info == null) continue;
 
+                if (info.jammer)
+                {
+                    // An active/offensive jammer pod: the other half of a SEAD loadout.
+                    option.JammerCount += rounds;
+                    option.JammerPower += rounds;
+                    continue;
+                }
+
                 if (info.effectiveness.antiRadar >= 0.3f && info.missile)
                 {
                     option.AntiRadarCount += rounds;

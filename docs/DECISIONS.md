@@ -682,3 +682,21 @@ durations unchanged.
 **Consequences.** Every subtask the commander shows now has an aircraft flying it, except the defensive
 `DCA` which is a screen over the named base. A CAP flight's area is where its target was at launch; it does
 not chase. Spawn weighting (`DeployAIAircraft`/`SortAirbases`) is still open.
+
+---
+
+## D-029 A SEAD flight needs both anti-radar missiles and an active/offensive jammer
+
+**Date:** 2026-12-22
+
+**Context.** D-028 fitted the SEAD task with any loadout that carried anti-radiation missiles. SEAD is flown
+with both halves: the jammer blinds the radar while the anti-radar missile kills it, and the game's own AI
+only uses its `Jammer` attack mode when `WeaponInfo.jammer` is set on the current weapon.
+
+**Decision.** `AirLoadoutOption` gained `JammerCount`/`JammerPower`, counted in `Describe` from
+`WeaponInfo.jammer` (the active/offensive jamming pod). `CommanderAirModel.Fits(FlightTaskKind.Sead, …)`
+now requires `AntiRadarCount > 0 && JammerCount > 0`; the SEAD score sums both powers as its tie-breaker and
+the reason names both (`anti-radar x2, jammer x1`).
+
+**Consequences.** An aircraft with only ARAD or only a jammer no longer flies SEAD; the cheapest aircraft with
+both is sent. The game's own `AttackMode.Jammer` handles the jamming once the flight is on a radar target.

@@ -5,7 +5,8 @@ using System.Collections.Generic;
 //              possible (a Cricket, Chicane or Brawler): fire the sensor missiles out to see a whole square.
 //   HuntTbm -> a ground-attack aircraft with air-to-ground weapons (a Brawler or Chicane).
 //   HuntAbl -> a jet fighter able to carry both short and long range air-to-air missiles (Revoker, Vortex, Ifrit).
-//   Sead    -> an anti-radar aircraft (anti-radiation missiles) to take out enemy air defence.
+//   Sead    -> an aircraft carrying both anti-radiation missiles and an active/offensive jammer (a jamming pod):
+//              it blinds and then kills enemy air defence.
 //   Strike  -> an aircraft with air-to-ground ordnance to hit the objective (bombs, stand-off missiles).
 //   Cap     -> an air-to-air fighter to intercept enemy aircraft near the focus.
 //   Dca     -> an air-to-air fighter to screen a friendly base against enemy aircraft.
@@ -62,6 +63,9 @@ namespace NoCampaign.Commander
         /// <summary>Anti-radiation missiles (ARAD) for a SEAD sortie.</summary>
         public int AntiRadarCount;
 
+        /// <summary>Active/offensive jammer pods: the other half of a SEAD loadout.</summary>
+        public int JammerCount;
+
         /// <summary>Sum of anti-surface effectiveness times rounds, for ranking ground-attack loadouts.</summary>
         public float GroundAttackPower;
 
@@ -70,6 +74,9 @@ namespace NoCampaign.Commander
 
         /// <summary>Sum of anti-radar effectiveness times rounds, for ranking SEAD loadouts.</summary>
         public float AntiRadarPower;
+
+        /// <summary>Jamming power of the loadout, for ranking SEAD loadouts.</summary>
+        public float JammerPower;
     }
 
     /// <summary>One aircraft type the faction could launch, with its usable standard loadouts.</summary>
@@ -154,7 +161,8 @@ namespace NoCampaign.Commander
                 case FlightTaskKind.HuntAbl:
                     return loadout.ShortA2ACount > 0 && loadout.LongA2ACount > 0;
                 case FlightTaskKind.Sead:
-                    return loadout.AntiRadarCount > 0;
+                    // SEAD needs both: anti-radar missiles to kill the emitter and a jammer to blind it.
+                    return loadout.AntiRadarCount > 0 && loadout.JammerCount > 0;
                 case FlightTaskKind.Strike:
                     return loadout.GroundAttackCount > 0;
                 case FlightTaskKind.Cap:
@@ -224,7 +232,7 @@ namespace NoCampaign.Commander
                 case FlightTaskKind.HuntAbl:
                     return cheap + loadout.A2APower * 0.05f;
                 case FlightTaskKind.Sead:
-                    return cheap + loadout.AntiRadarPower * 0.05f;
+                    return cheap + (loadout.AntiRadarPower + loadout.JammerPower) * 0.05f;
                 case FlightTaskKind.Strike:
                     return cheap + loadout.GroundAttackPower * 0.05f;
                 case FlightTaskKind.Cap:
@@ -255,7 +263,7 @@ namespace NoCampaign.Commander
                 case FlightTaskKind.HuntAbl:
                     return "A2A short x" + loadout.ShortA2ACount + ", long x" + loadout.LongA2ACount;
                 case FlightTaskKind.Sead:
-                    return "anti-radar x" + loadout.AntiRadarCount;
+                    return "anti-radar x" + loadout.AntiRadarCount + ", jammer x" + loadout.JammerCount;
                 case FlightTaskKind.Strike:
                     return "strike ordnance x" + loadout.GroundAttackCount;
                 case FlightTaskKind.Cap:
