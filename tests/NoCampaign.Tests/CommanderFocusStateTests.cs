@@ -67,6 +67,15 @@ namespace NoCampaign.Tests
             capState.Subtasks.Add(cap);
             Program.Check(CommanderFocusState.TryValidate(capState, out error), "CAP subtask is valid: " + error);
 
+            CommanderFocusState seizeState = Good();
+            var seize = new CommanderSubtaskState();
+            seize.Kind = SubtaskKind.Seize;
+            seize.Code = "SEIZE";
+            seize.Label = "Feldspar";
+            seize.Radius = 2000f;
+            seizeState.Subtasks.Add(seize);
+            Program.Check(CommanderFocusState.TryValidate(seizeState, out error), "SEIZE subtask is valid: " + error);
+
             CommanderFocusState badSubtask = Good();
             var broken = new CommanderSubtaskState();
             broken.Kind = (SubtaskKind)42;

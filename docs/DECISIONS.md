@@ -375,3 +375,29 @@ when defending. Protocol bumps to 4 because a new subtask kind value travels on 
 **Consequences.** SEAD rings only ever sit on surface air-defence sites; a fighter contact becomes a CAP ring on
 the aircraft. The 3-subtask cap now competes strike, SEAD, CAP, CAS, DCA against each other: with enemies of
 every kind around a focus, the strike, SEAD and CAP win.
+
+---
+
+## D-017 OCA only on an enemy airbase, SEIZE on a neutral one; the DCA screen sits where the pressure is
+
+**Date:** 2026-12-22
+
+**Context.** The subtask layer marked any `CaptureAirbase` objective as OCA, so a neutral airbase got an
+offensive counter-air task. OCA is flown against a hostile airbase; a neutral field is seized or a landing is
+made, not struck. Separately the DCA screen always sat over the launch base nearest the focus, even when the
+place needing cover was one of our own convoys or a base further away.
+
+**Decision.**
+- The glue reads the capture target's owner from `Airbase.CurrentHQ` (`CaptureAirbaseObjective.Saved.targetAirbases`
+  → `FactionRegistry.airbaseLookup`) relative to the scored headquarters and carries it as
+  `ObjectiveInput.CaptureTargetOwner` (`Enemy`, `Neutral`, `Own`). `OCA` is tasked only for an enemy airbase;
+  a neutral one gets `SEIZE`; one we already own gets no primary task.
+- The DCA screen is placed on the friendly asset (airbase, ground vehicle or ship) with the highest enemy
+  pressure within the alert radius; only when nothing is under pressure does it fall back to the launch base
+  nearest the focus. Its label names that asset.
+- Protocol bumps to 5 for the new `SEIZE` subtask kind.
+
+**Consequences.** A capture objective on a neutral field shows `SEIZE Feldspar` instead of `OCA Feldspar`; a
+defended objective still shows the strike, and the screen ring can now appear over a convoy or a threatened
+base away from the focus. Ownership is read at evaluation time (5 s), so capturing a base changes the task as
+soon as `CurrentHQ` syncs.

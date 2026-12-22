@@ -34,6 +34,9 @@ namespace NoCampaign.Commander
 
         /// <summary>Combat air patrol against enemy aircraft near the focus; the air-to-air task.</summary>
         Cap = 5,
+
+        /// <summary>Seize a neutral airbase: airfield seizure, not a strike or OCA task.</summary>
+        Seize = 6,
     }
 
     /// <summary>One of the (at most three) tasks the commander sets to reach the focus.</summary>
@@ -44,7 +47,7 @@ namespace NoCampaign.Commander
 
         public SubtaskKind Kind;
 
-        /// <summary>Short code shown on the map: OCA, STRIKE, SEAD, CAS, DCA, CAP.</summary>
+        /// <summary>Short code shown on the map: OCA, STRIKE, SEAD, CAS, DCA, CAP, SEIZE.</summary>
         public string Code = string.Empty;
 
         /// <summary>What or where, short: "enemy AD", "armour", or an airbase's name.</summary>

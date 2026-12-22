@@ -43,13 +43,7 @@ namespace NoCampaign.Commander
         /// <summary>Attack an objective: strike it, suppress defences, support the troops, screen the base.</summary>
         private static void BuildAttack(List<Subtask> tasks, Focus focus, CommanderInputs inputs, CommanderTuning tuning)
         {
-            bool airbaseObjective = IsAirbaseObjective(focus, inputs);
-            Subtask strike = New(airbaseObjective ? SubtaskKind.Oca : SubtaskKind.Strike,
-                airbaseObjective ? "OCA" : "STRIKE", focus.Label, "take the objective",
-                focus.Position, Clamp(focus.Radius * 0.5f, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius), focus.UnitId);
-            strike.Id = "strike:" + focus.Id;
-            strike.Score = 0.9f;
-            tasks.Add(strike);
+            AddPrimaryTask(tasks, focus, inputs, tuning);
 
             EnemyContactInput defence = BestContact(inputs.Enemies, EnemyClass.AirDefence, focus.Position, tuning.SubtaskSearchRadius);
             if (defence != null)
@@ -81,15 +75,128 @@ namespace NoCampaign.Commander
                 tasks.Add(cas);
             }
 
-            OwnAssetInput baseAsset = NearestAirbase(inputs.Airbases, focus.Position);
-            if (baseAsset != null)
-            {
-                Subtask dca = Screen(baseAsset, tuning, "cover the base");
-                dca.Id = "dca:" + baseAsset.Name;
-                dca.Score = 0.45f;
-                tasks.Add(dca);
-            }
+            AddScreen(tasks, focus, inputs, tuning, 0.45f, "cover the base", "cover the troops");
         }
+
+        /// <summary>
+        /// The primary task on the focus point itself. An enemy airbase is offensive counter-air (OCA); a neutral
+        /// airbase is an airfield seizure (SEIZE), not OCA: you cannot strike a base that is not hostile. An airbase
+        /// we already own needs no primary task.
+        /// </summary>
+        private static void AddPrimaryTask(List<Subtask> tasks, Focus focus, CommanderInputs inputs, CommanderTuning tuning)
+        {
+            ObjectiveInput objective = ObjectiveFor(focus, inputs);
+            bool capture = objective != null && objective.Type == CommanderObjectiveTypes.CaptureAirbase;
+            float radius = Clamp(focus.Radius * 0.5f, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius);
+
+            SubtaskKind kind;
+            string code;
+            string reason;
+            if (capture)
+            {
+                switch (objective.CaptureTargetOwner)
+                {
+                    case AirbaseOwnership.Enemy:
+                        kind = SubtaskKind.Oca;
+                        code = "OCA";
+                        reason = "offensive counter-air";
+                        break;
+                    case AirbaseOwnership.Neutral:
+                        kind = SubtaskKind.Seize;
+                        code = "SEIZE";
+                        reason = "seize the airbase";
+                        break;
+                    default:
+                        // Our own airbase, or ownership unknown: no primary strike task on it.
+                        return;
+                }
+            }
+            else
+            {
+                kind = SubtaskKind.Strike;
+                code = "STRIKE";
+                reason = "take the objective";
+            }
+
+            Subtask strike = New(kind, code, focus.Label, reason, focus.Position, radius, focus.UnitId);
+            strike.Id = "strike:" + focus.Id;
+            strike.Score = 0.9f;
+            tasks.Add(strike);
+        }
+
+        /// <summary>
+        /// Air-screen task (DCA) wherever a defensive shield is needed: a threatened friendly airbase, our own
+        /// ground forces or ships with enemies near them; otherwise over the launch base nearest the focus.
+        /// </summary>
+        private static void AddScreen(List<Subtask> tasks, Focus focus, CommanderInputs inputs, CommanderTuning tuning,
+            float score, string assetReason, string troopReason)
+        {
+            float alert = tuning.AlertRadius;
+            float bestPressure = 0f;
+            string bestLabel = null;
+            string bestReason = null;
+            MapPos bestPosition = default(MapPos);
+
+            for (int i = 0; i < inputs.Airbases.Count; i++)
+            {
+                OwnAssetInput asset = inputs.Airbases[i];
+                if (asset == null) continue;
+                float pressure = Pressure(inputs.Enemies, asset.Position, alert);
+                if (pressure > bestPressure)
+                {
+                    bestPressure = pressure;
+                    bestLabel = asset.Name;
+                    bestReason = assetReason;
+                    bestPosition = asset.Position;
+                }
+            }
+
+            for (int i = 0; i < inputs.OwnForces.Count; i++)
+            {
+                OwnUnitInput unit = inputs.OwnForces[i];
+                if (unit == null) continue;
+                float pressure = Pressure(inputs.Enemies, unit.Position, alert);
+                if (pressure > bestPressure)
+                {
+                    bestPressure = pressure;
+                    bestLabel = string.IsNullOrEmpty(unit.Name) ? "own forces" : unit.Name;
+                    bestReason = troopReason;
+                    bestPosition = unit.Position;
+                }
+            }
+
+            if (bestLabel == null)
+            {
+                OwnAssetInput launch = NearestAirbase(inputs.Airbases, focus.Position);
+                if (launch == null) return;
+                bestLabel = launch.Name;
+                bestReason = assetReason;
+                bestPosition = launch.Position;
+            }
+
+            Subtask dca = New(SubtaskKind.Dca, "DCA", bestLabel, bestReason, bestPosition, tuning.ScreenRadius, 0u);
+            dca.Id = "dca:" + bestLabel;
+            dca.Score = score;
+            tasks.Add(dca);
+        }
+
+        private static float Pressure(List<EnemyContactInput> enemies, MapPos at, float alertRadius)
+        {
+            if (enemies == null || alertRadius <= 0f) return 0f;
+            float pressure = 0f;
+            for (int i = 0; i < enemies.Count; i++)
+            {
+                EnemyContactInput enemy = enemies[i];
+                if (enemy == null) continue;
+                float distance = MapPos.Distance(enemy.Position, at);
+                if (distance > alertRadius) continue;
+                float weight = enemy.StrategicPriority < 0f ? 0f : enemy.StrategicPriority;
+                pressure += weight * (1f - distance / alertRadius);
+            }
+
+            return pressure;
+        }
+
 
         /// <summary>Defend a threatened airbase: hold the screen, take out the guns and the troops on our doorstep.</summary>
         private static void BuildDefend(List<Subtask> tasks, Focus focus, CommanderInputs inputs, CommanderTuning tuning)
@@ -200,18 +307,15 @@ namespace NoCampaign.Commander
             return best;
         }
 
-        private static bool IsAirbaseObjective(Focus focus, CommanderInputs inputs)
+        private static ObjectiveInput ObjectiveFor(Focus focus, CommanderInputs inputs)
         {
             for (int i = 0; i < inputs.Objectives.Count; i++)
             {
                 ObjectiveInput objective = inputs.Objectives[i];
-                if (objective != null && "objective:" + objective.Id == focus.Id)
-                {
-                    return objective.Type == CommanderObjectiveTypes.CaptureAirbase;
-                }
+                if (objective != null && "objective:" + objective.Id == focus.Id) return objective;
             }
 
-            return false;
+            return null;
         }
 
         private static OwnAssetInput NearestAirbase(List<OwnAssetInput> airbases, MapPos at)

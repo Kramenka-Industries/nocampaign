@@ -5,6 +5,7 @@ using NuclearOption;
 using NuclearOption.Chat;
 using NuclearOption.Networking;
 using NuclearOption.SavedMission;
+using NuclearOption.SavedMission.Objectives;
 using UnityEngine;
 
 // Gathers the game's objective and enemy picture on the server, asks the pure focus model for a decision and
@@ -495,6 +496,7 @@ namespace NoCampaign.Commander
                     {
                         existing.Position = position;
                         existing.Radius = result.Range.HasValue ? result.Range.Value : 0f;
+                        existing.CaptureTargetOwner = CaptureTargetOwnerAt(objective, position, hq, existing.CaptureTargetOwner);
                     }
 
                     continue;
@@ -511,11 +513,60 @@ namespace NoCampaign.Commander
                 input.Radius = result.Range.HasValue ? result.Range.Value : 0f;
                 input.HasPosition = true;
                 input.FactionMatches = objective.FactionHQ == null || objective.FactionHQ == hq;
+                input.CaptureTargetOwner = CaptureTargetOwnerAt(objective, position, hq, AirbaseOwnership.Unknown);
                 byObjective.Add(id, input);
                 inputs.Objectives.Add(input);
             }
 
             positions.Clear();
+        }
+
+        /// <summary>
+        /// Who owns the airbase a capture objective's position stands for, from <paramref name="hq"/>'s side: a
+        /// neutral airbase is not a valid OCA target, only an enemy one is. Matched by nearest target airbase.
+        /// </summary>
+        private static AirbaseOwnership CaptureTargetOwnerAt(Objective objective, MapPos position, FactionHQ hq, AirbaseOwnership fallback)
+        {
+            var capture = objective as CaptureAirbaseObjective;
+            if (capture == null) return fallback;
+
+            CaptureAirbaseSavedObjective saved;
+            try
+            {
+                saved = capture.Saved;
+            }
+            catch (Exception)
+            {
+                return fallback;
+            }
+
+            if (saved == null || saved.targetAirbases == null) return fallback;
+
+            AirbaseOwnership owner = fallback;
+            float nearest = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < saved.targetAirbases.Count; i++)
+            {
+                Airbase airbase;
+                if (!FactionRegistry.airbaseLookup.TryGetValue(saved.targetAirbases[i], out airbase) || airbase == null) continue;
+                GlobalPosition centre = airbase.SavedAirbase != null
+                    ? airbase.SavedAirbase.Center
+                    : (airbase.center != null ? airbase.center.GlobalPosition() : default(GlobalPosition));
+                float distance = MapPos.Distance(new MapPos(centre.x, centre.z), position);
+                if (distance >= nearest) continue;
+
+                nearest = distance;
+                owner = Ownership(airbase, hq);
+                found = true;
+            }
+
+            return found ? owner : fallback;
+        }
+
+        private static AirbaseOwnership Ownership(Airbase airbase, FactionHQ hq)
+        {
+            if (airbase.CurrentHQ == null) return AirbaseOwnership.Neutral;
+            return airbase.CurrentHQ == hq ? AirbaseOwnership.Own : AirbaseOwnership.Enemy;
         }
 
         private static float NearestLaunchDistance(MapPos at, List<OwnAssetInput> airbases)

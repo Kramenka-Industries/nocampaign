@@ -9,12 +9,13 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
 
 | Code | Kind | Tasked when | Position | Radius |
 | --- | --- | --- | --- | --- |
-| `OCA` | Offensive counter-air | The focus is a `CaptureAirbase` objective | The objective | The objective's radius, halved and clamped 1.2–5 km |
+| `OCA` | Offensive counter-air | The focus is a `CaptureAirbase` objective whose airbase is owned by another faction | The objective | The objective's radius, halved and clamped 1.2–5 km |
+| `SEIZE` | Airfield seizure | The focus is a `CaptureAirbase` objective whose airbase is neutral | The objective | Same |
 | `STRIKE` | Strike | Any other objective focus | The objective | Same |
 | `SEAD` | Suppress air defence | A **surface** air-defence contact (a ground vehicle or building with an anti-air role) within 12 km of the focus; never an aircraft | That contact | 1.2–5 km |
 | `CAP` | Combat air patrol | An enemy aircraft within 12 km of the focus | That aircraft | 1.2–5 km |
 | `CAS` | Close air support | Enemy ground within 12 km of the focus, or within 12 km of one of our ground vehicles or ships | That contact | 1.2–5 km |
-| `DCA` | Defensive counter-air (air screen) | Always, when we have a launch-capable airbase near the focus | The nearest launch-capable airbase | 6 km |
+| `DCA` | Defensive counter-air (air screen) | Where a shield is needed: the friendly airbase, ground vehicle or ship with the highest enemy pressure near it; otherwise the launch-capable airbase nearest the focus. A defend focus leads with a screen over that base | That asset | 6 km |
 
 - **Enemy classes** come from the unit's type first, then its own data: an aircraft is always `Air` (never air
   defence); a ground vehicle or building with `roleIdentity.antiAir >= 0.2` is surface air defence; other ground
@@ -22,8 +23,11 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
   is a `CAP` target, never `SEAD`.
 - **Which contact** of a class: highest strategic priority plus proximity to the focus (for CAS, also proximity
   to our own troops when nothing is near the focus). Ties break on the unit id, so the pick is stable.
-- **Defend focus** (our airbase threatened): the screen over that base comes first, then `SEAD` and `CAS` on the
-  threats near it.
+- **Neutral airbases are not OCA targets.** Only an enemy-owned airbase gets an `OCA` (offensive counter-air)
+  task; a neutral one is an airfield seizure (`SEIZE`), and one we already own gets no primary task at all
+  (ownership comes from `Airbase.CurrentHQ` on the server).
+- **Defend focus** (our airbase threatened): the screen over that base comes first, then `SEAD`, `CAP` and `CAS`
+  on the threats near it.
 - **Order and limit:** tasks are sorted by a fixed weight (`STRIKE`/`OCA` 0.9, `SEAD` 0.75, `CAP` 0.7, `CAS` 0.6,
   `DCA` 0.45 when attacking; `DCA` 0.95 first and `CAP` 0.8 when defending, plus a small bonus for a target's
   strategic priority) and cut to at most three. A task's id (`strike:<focus>`, `sead:<unit>`, `cap:<unit>`,
@@ -37,7 +41,7 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
 - **Chat** (once per focus change, to that faction and spectators): the existing priority line, followed by
   `COMMAND (<faction>): tasks OCA Feldspar; SEAD enemy AD; CAS enemy ground`.
 - **Log**: `tasks=[…]` appended to the focus line, and a subtask change inside the same focus is logged too.
-- **Network**: protocol 4 carries the subtask list in each focus message (kind, code, label, position, radius,
+- **Network**: protocol 5 carries the subtask list in each focus message (kind, code, label, position, radius,
   unit id). A subtask change inside an unchanged focus bumps the revision and is resent, so remote maps update
   without a new focus.
 - **AI:** not yet — the AI bias in this slice still follows the focus area only; tasking individual flights by

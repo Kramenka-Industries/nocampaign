@@ -10,7 +10,10 @@ namespace NoCampaign.Tests
         internal static void Run()
         {
             AnObjectiveFocusAlwaysHasAStrike();
-            CaptureAirbaseIsTaskedAsOca();
+            AnEnemyAirbaseIsTaskedAsOca();
+            ANeutralAirbaseIsSeizedNotStruck();
+            OurOwnAirbaseNeedsNoStrike();
+            TheScreenGoesWhereThePressureIs();
             AirDefenceNearTheFocusAddsSead();
             AnAircraftIsNeverASeadTarget();
             EnemyAirAddsCap();
@@ -33,11 +36,52 @@ namespace NoCampaign.Tests
             Program.Equal(FocusKind.Objective, focus.Kind, "objective focus");
         }
 
-        private static void CaptureAirbaseIsTaskedAsOca()
+        private static void AnEnemyAirbaseIsTaskedAsOca()
         {
-            Focus focus = FocusFor(Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase));
-            Program.Equal(SubtaskKind.Oca, focus.Subtasks[0].Kind, "capturing an airbase is OCA");
+            ObjectiveInput objective = Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase);
+            objective.CaptureTargetOwner = AirbaseOwnership.Enemy;
+            Focus focus = FocusFor(objective);
+            Program.Equal(SubtaskKind.Oca, focus.Subtasks[0].Kind, "an enemy airbase is OCA");
             Program.Equal("OCA", focus.Subtasks[0].Code, "oca code");
+        }
+
+        private static void ANeutralAirbaseIsSeizedNotStruck()
+        {
+            ObjectiveInput objective = Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase);
+            objective.CaptureTargetOwner = AirbaseOwnership.Neutral;
+            Focus focus = FocusFor(objective);
+            Program.Equal(SubtaskKind.Seize, focus.Subtasks[0].Kind, "a neutral airbase is seized, not struck");
+            Program.Equal("SEIZE", focus.Subtasks[0].Code, "seize code");
+            Program.Check(Find(focus, SubtaskKind.Oca) == null, "no OCA task on a neutral airbase");
+        }
+
+        private static void OurOwnAirbaseNeedsNoStrike()
+        {
+            ObjectiveInput objective = Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase);
+            objective.CaptureTargetOwner = AirbaseOwnership.Own;
+            CommanderInputs inputs = Base(objective);
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Check(Find(focus, SubtaskKind.Oca) == null, "no OCA task on our own airbase");
+            Program.Check(Find(focus, SubtaskKind.Seize) == null, "no SEIZE task on our own airbase");
+            Program.Check(Find(focus, SubtaskKind.Strike) == null, "no STRIKE task on our own airbase");
+        }
+
+        private static void TheScreenGoesWhereThePressureIs()
+        {
+            CommanderInputs inputs = Base(Objective("alpha", 0f));
+            inputs.Airbases.Add(new OwnAssetInput { Name = "Feldspar", Position = new MapPos(30000f, 0f), CanLaunch = true });
+            inputs.OwnForces.Add(new OwnUnitInput { Name = "convoy", Position = new MapPos(40000f, 0f), IsGround = true });
+            // Nothing is near the launch base; an enemy sits on top of our convoy, so the screen covers the convoy.
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 61, Position = new MapPos(41000f, 0f), StrategicPriority = 1f, Class = EnemyClass.Ground,
+            });
+
+            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Subtask dca = Find(focus, SubtaskKind.Dca);
+            Program.Check(dca != null, "a screen is tasked where the pressure is");
+            Program.Equal("convoy", dca.Label, "the screen names the threatened force");
+            Program.Equal(40000f, dca.Position.East, "the screen sits on the threatened force");
         }
 
         private static void AirDefenceNearTheFocusAddsSead()

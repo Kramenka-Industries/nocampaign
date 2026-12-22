@@ -20,6 +20,22 @@ namespace NoCampaign.Commander
         public const int FactionScore = 11;
     }
 
+    /// <summary>Who owns the airbase a capture objective is about, from the point of view of the faction being scored.</summary>
+    public enum AirbaseOwnership : byte
+    {
+        /// <summary>Not known, or not a capture-airbase objective.</summary>
+        Unknown = 0,
+
+        /// <summary>No faction owns it.</summary>
+        Neutral = 1,
+
+        /// <summary>Another faction owns it.</summary>
+        Enemy = 2,
+
+        /// <summary>We already own it.</summary>
+        Own = 3,
+    }
+
     /// <summary>One live objective candidate.</summary>
     public sealed class ObjectiveInput
     {
@@ -31,6 +47,9 @@ namespace NoCampaign.Commander
         public float Radius;
         public bool HasPosition;
         public bool FactionMatches;
+
+        /// <summary>For a capture-airbase objective: who owns the airbase at <see cref="Position"/>.</summary>
+        public AirbaseOwnership CaptureTargetOwner;
     }
 
     /// <summary>What an enemy contact is, as far as the commander cares for tasking.</summary>
