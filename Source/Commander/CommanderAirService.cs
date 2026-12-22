@@ -29,6 +29,15 @@ namespace NoCampaign.Commander
         public float NextScannerShotAt;
         public int ScannerShots;
 
+        /// <summary>Scout: true once the stand-off shot at the area has been fired.</summary>
+        public bool StandOffShotFired;
+
+        /// <summary>Scout: when the stand-off shot was fired (for the settle wait before the overpass).</summary>
+        public float StandOffShotAt;
+
+        /// <summary>Scout: true once the stand-off picture is taken and the aircraft commits to the overpass.</summary>
+        public bool Overpass;
+
         /// <summary>Short name of the place, for logs and chat (a grid square or the target's name).</summary>
         public string Place = string.Empty;
         public string AircraftName = string.Empty;
@@ -516,13 +525,16 @@ namespace NoCampaign.Commander
 
         // ---- scout recon missiles ---------------------------------------------------------------------------
 
-        /// <summary>Fires the scout's recon (scanner) missiles around its area, one every few seconds.</summary>
+        /// <summary>
+        /// A scout's recon missiles. First it fires one stand-off shot at the area from the edge of the missile's
+        /// reach (ScoutStandOffMeters), so the faction gets a picture before it is committed to anything; after the
+        /// settle wait it goes over the area and fires the rest to pre-spot whatever is there.
+        /// </summary>
         private static void TickScanner(CommanderFlight flight, float now)
         {
             if (flight == null || flight.Kind != FlightTaskKind.Scout || flight.Returning) return;
             Aircraft aircraft = flight.Aircraft;
             if (aircraft == null || aircraft.disabled) return;
-            if (now < flight.NextScannerShotAt) return;
 
             WeaponStation station = ScannerStation(aircraft);
             if (station == null)
@@ -532,19 +544,64 @@ namespace NoCampaign.Commander
                 return;
             }
 
-            bool ready;
+            if (!flight.StandOffShotFired)
+            {
+                // Stand-off phase: wait until the aircraft is out at the stand-off distance, then fire one at the centre.
+                if (!AtStandOff(aircraft, flight)) return;
+                if (!CanFire(aircraft, station)) return;
+                if (!FireRecon(aircraft, station, flight, flight.Center)) return;
+
+                flight.StandOffShotFired = true;
+                flight.StandOffShotAt = now;
+                flight.NextScannerShotAt = now + CommanderAirModel.ScoutStandOffSettleSeconds;
+                if (CommanderService.DebugLogging)
+                {
+                    Debug.Log("[NoCampaign] Scout " + aircraft.unitName + " fired its stand-off picture over " + flight.Place + ".");
+                }
+
+                return;
+            }
+
+            // Overpass phase: after the settle wait, go over the area and fire the rest.
+            if (!CommanderAirModel.ShouldOverpass(flight.StandOffShotFired, now - flight.StandOffShotAt,
+                    CommanderAirModel.ScoutStandOffSettleSeconds))
+            {
+                return;
+            }
+
+            if (!flight.Overpass)
+            {
+                flight.Overpass = true;
+                if (CommanderService.DebugLogging)
+                {
+                    Debug.Log("[NoCampaign] Scout " + aircraft.unitName + " committing to the overpass over " + flight.Place + ".");
+                }
+            }
+
+            if (now < flight.NextScannerShotAt) return;
+            if (!CanFire(aircraft, station)) return;
+
+            GlobalPosition aim = ScannerAimpoint(flight);
+            if (FireRecon(aircraft, station, flight, aim))
+            {
+                flight.NextScannerShotAt = now + ScannerShotInterval;
+            }
+        }
+
+        private static bool CanFire(Aircraft aircraft, WeaponStation station)
+        {
             try
             {
-                ready = station.Ready() && !station.SafetyIsOn(aircraft);
+                return station.Ready() && !station.SafetyIsOn(aircraft);
             }
             catch (Exception)
             {
-                ready = false;
+                return false;
             }
+        }
 
-            if (!ready) return;
-
-            GlobalPosition aim = ScannerAimpoint(flight);
+        private static bool FireRecon(Aircraft aircraft, WeaponStation station, CommanderFlight flight, GlobalPosition aim)
+        {
             try
             {
                 station.LaunchMount(aircraft, null, aim);
@@ -552,16 +609,27 @@ namespace NoCampaign.Commander
             catch (Exception exception)
             {
                 LogOnce("Commander scout launch failed", exception);
-                return;
+                return false;
             }
 
             flight.ScannerShots++;
-            flight.NextScannerShotAt = now + ScannerShotInterval;
             if (CommanderService.DebugLogging)
             {
                 Debug.Log("[NoCampaign] Scout " + aircraft.unitName + " fired recon missile #" + flight.ScannerShots +
                     " over " + flight.Place + ".");
             }
+
+            return true;
+        }
+
+        /// <summary>True when the aircraft is out at the stand-off distance from the area centre.</summary>
+        private static bool AtStandOff(Aircraft aircraft, CommanderFlight flight)
+        {
+            GlobalPosition position = aircraft.GlobalPosition();
+            var from = new MapPos(position.x, position.z);
+            var centre = new MapPos(flight.Center.x, flight.Center.z);
+            return CommanderAirModel.AtStandOff(from, centre, CommanderAirModel.ScoutStandOffMeters,
+                CommanderAirModel.ScoutStandOffMargin);
         }
 
         /// <summary>The aim point of the next recon shot: the centre first, then a ring around the area.</summary>
@@ -812,12 +880,26 @@ namespace NoCampaign.Commander
             return true;
         }
 
-        /// <summary>Holds a flight over its area: the hold point for the NoTarget patch, or false to let it go home.</summary>
+        /// <summary>
+        /// Holds a flight where its task needs it: a scout waits at the stand-off point (on the line out from the
+        /// area) for its stand-off picture, then over the area; a hunt flight holds over the area.
+        /// </summary>
         public static bool TryGetHoldPoint(Aircraft aircraft, out GlobalPosition point)
         {
             point = default(GlobalPosition);
             CommanderFlight flight;
             if (!TryGetFlight(aircraft, out flight) || flight.Returning) return false;
+
+            if (flight.Kind == FlightTaskKind.Scout && !flight.Overpass)
+            {
+                GlobalPosition position = aircraft.GlobalPosition();
+                var from = new MapPos(position.x, position.z);
+                var centre = new MapPos(flight.Center.x, flight.Center.z);
+                MapPos standOff = CommanderAirModel.StandOffPoint(centre, from, CommanderAirModel.ScoutStandOffMeters);
+                point = new GlobalPosition(standOff.East, flight.Center.y, standOff.North);
+                return true;
+            }
+
             point = flight.Center;
             return true;
         }
@@ -827,6 +909,9 @@ namespace NoCampaign.Commander
         {
             CommanderFlight flight;
             if (!TryGetFlight(aircraft, out flight) || flight.Returning) return false;
+
+            // A scout in its stand-off phase is deliberately far out from the area: do not pull it back in.
+            if (flight.Kind == FlightTaskKind.Scout && !flight.Overpass) return false;
 
             float limit = flight.HoldRadius;
             float east = destination.x - flight.Center.x;

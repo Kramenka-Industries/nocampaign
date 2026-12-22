@@ -11,9 +11,24 @@ score first:
 
 | Task | Comes from | Aircraft needed | What the flight does |
 | --- | --- | --- | --- |
-| `Scout` | the `SCOUT` subtask or the `SCOUT` preparation | carries **recon/scanner missiles** (Eyeball Mk.II) | flies to the grid square and fires its recon missiles around the area (one every 12 s; centre, then a ring at half the area radius) |
+| `Scout` | the `SCOUT` subtask or the `SCOUT` preparation | carries **recon/scanner missiles** (Eyeball Mk.II) | takes a stand-off picture from 20 km first, then overflies the square to pre-spot it (see below) |
 | `HuntTbm` | the `TBM` preparation | ground-attack weapons | flies to the launcher's area and attacks enemy TBM launchers there |
 | `HuntAbl` | the `ABL` preparation | both **short- and long-range A2A** missiles | flies to the laser aircraft's area and attacks enemy airborne-laser aircraft there |
+
+### A scout's two phases
+
+The Eyeball Mk.II reaches about **20 km** (`ScoutStandOffMeters`), so a scout does not fly into the area blind:
+
+1. **Stand-off phase.** It flies to the stand-off point — on the line out from the area centre at 20 km
+   (`StandOffPoint`), holding there. When it is at that range (within ±2 km, `StandOffMargin`) it fires
+   **one** recon missile at the centre of the area.
+2. **Settle wait.** It keeps station at the stand-off point for 30 s (`ScoutStandOffSettleSeconds`) while the
+   picture is taken and the faction's contacts come in.
+3. **Overpass.** It then commits to the overpass: flies over the area and fires its remaining recon missiles
+   one every 12 s (centre first, then a ring at half the area radius) to pre-spot whatever is there.
+
+While it is in the stand-off phase the area destination clamp is off (it is deliberately 20 km out); after
+the overpass starts the clamp holds it over the area. It returns once its recon rounds are gone.
 
 ## Which aircraft and loadout (`CommanderAirModel`)
 

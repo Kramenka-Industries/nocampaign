@@ -71,6 +71,54 @@ namespace NoCampaign.Commander
 
     public static class CommanderAirModel
     {
+        /// <summary>
+        /// Reach of a recon missile (the Eyeball Mk.II): the scout takes its first picture from this far out,
+        /// before it ever overflies the area.
+        /// </summary>
+        public const float ScoutStandOffMeters = 20000f;
+
+        /// <summary>How far inside the stand-off range the scout may fire from, in metres.</summary>
+        public const float ScoutStandOffMargin = 2000f;
+
+        /// <summary>How long after the stand-off shot the scout waits before it commits to the overpass, in seconds.</summary>
+        public const float ScoutStandOffSettleSeconds = 30f;
+
+        /// <summary>
+        /// The point a scout holds at for its stand-off shot: on the line from the area centre out to the aircraft,
+        /// at the stand-off distance, so the aircraft flies toward the area and stops at the edge of the missile's
+        /// reach instead of crossing it. Falls back to the north side when the aircraft sits on the centre.
+        /// </summary>
+        public static MapPos StandOffPoint(MapPos centre, MapPos from, float standoff)
+        {
+            float east = from.East - centre.East;
+            float north = from.North - centre.North;
+            float distance = (float)System.Math.Sqrt(east * east + north * north);
+            if (distance < 1f)
+            {
+                east = 0f;
+                north = 1f;
+                distance = 1f;
+            }
+
+            float scale = standoff / distance;
+            return new MapPos(centre.East + east * scale, centre.North + north * scale);
+        }
+
+        /// <summary>True when the aircraft is at the stand-off distance: inside the missile's reach, outside the area.</summary>
+        public static bool AtStandOff(MapPos from, MapPos centre, float standoff, float margin)
+        {
+            float east = from.East - centre.East;
+            float north = from.North - centre.North;
+            float distance = (float)System.Math.Sqrt(east * east + north * north);
+            return distance <= standoff + margin && distance >= standoff - margin;
+        }
+
+        /// <summary>True when the scout has fired its stand-off shot and waited long enough before the overpass.</summary>
+        public static bool ShouldOverpass(bool standOffShotFired, float secondsSinceShot, float settleSeconds)
+        {
+            return standOffShotFired && secondsSinceShot >= settleSeconds;
+        }
+
         /// <summary>True when the loadout has what the task needs.</summary>
         public static bool Fits(FlightTaskKind task, AirLoadoutOption loadout)
         {

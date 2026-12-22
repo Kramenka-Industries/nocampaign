@@ -15,6 +15,47 @@ namespace NoCampaign.Tests
             TheCheapestFighterWithBothWins();
             NothingFitsMeansNoChoice();
             TiesBreakOnTheAircraftId();
+            TheStandOffPointIsOnTheLineOut();
+            StandOffNeedsTheAircraftAtTheRange();
+            TheOverpassWaitsForThePicture();
+        }
+
+        private static void TheStandOffPointIsOnTheLineOut()
+        {
+            var centre = new MapPos(1000f, 2000f);
+            var from = new MapPos(41000f, 2000f);
+            MapPos point = CommanderAirModel.StandOffPoint(centre, from, CommanderAirModel.ScoutStandOffMeters);
+            Program.Near(21000f, point.East, 0.01f, "the stand-off point is 20 km east of the centre");
+            Program.Near(2000f, point.North, 0.01f, "on the line out from the centre");
+            Program.Near(CommanderAirModel.ScoutStandOffMeters, MapPos.Distance(point, centre), 0.01f, "at the stand-off distance");
+
+            // An aircraft inside the area backs off to the stand-off distance on the same bearing.
+            var inside = new MapPos(5000f, 2000f);
+            MapPos backed = CommanderAirModel.StandOffPoint(centre, inside, CommanderAirModel.ScoutStandOffMeters);
+            Program.Near(21000f, backed.East, 0.01f, "backs off along the same bearing");
+
+            // On the centre itself there is no bearing: fall back to the north side.
+            MapPos fallback = CommanderAirModel.StandOffPoint(centre, centre, CommanderAirModel.ScoutStandOffMeters);
+            Program.Near(centre.East, fallback.East, 0.01f, "fallback keeps the centre east");
+            Program.Near(centre.North + CommanderAirModel.ScoutStandOffMeters, fallback.North, 0.01f, "fallback goes north");
+        }
+
+        private static void StandOffNeedsTheAircraftAtTheRange()
+        {
+            var centre = new MapPos(0f, 0f);
+            Program.Check(CommanderAirModel.AtStandOff(new MapPos(20000f, 0f), centre, 20000f, 2000f), "exactly at the range");
+            Program.Check(CommanderAirModel.AtStandOff(new MapPos(19000f, 0f), centre, 20000f, 2000f), "slightly inside the range");
+            Program.Check(CommanderAirModel.AtStandOff(new MapPos(21500f, 0f), centre, 20000f, 2000f), "slightly beyond the range");
+            Program.Check(!CommanderAirModel.AtStandOff(new MapPos(30000f, 0f), centre, 20000f, 2000f), "too far out to shoot yet");
+            Program.Check(!CommanderAirModel.AtStandOff(new MapPos(5000f, 0f), centre, 20000f, 2000f), "too close, already over the area");
+        }
+
+        private static void TheOverpassWaitsForThePicture()
+        {
+            Program.Check(!CommanderAirModel.ShouldOverpass(false, 999f, 30f), "no overpass before the stand-off shot");
+            Program.Check(!CommanderAirModel.ShouldOverpass(true, 10f, 30f), "waits for the picture to settle");
+            Program.Check(CommanderAirModel.ShouldOverpass(true, 30f, 30f), "commits to the overpass after the settle wait");
+            Program.Check(CommanderAirModel.ShouldOverpass(true, 45f, 30f), "and stays committed");
         }
 
         private static void AScoutGoesToTheCheapestScannerCarrier()

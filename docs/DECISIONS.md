@@ -636,3 +636,25 @@ and long range A2A).
 Still open for slice 2: SEAD/OCA/STRIKE/DCA/CAP flight tasking, spawn weighting (`DeployAIAircraft`), and the
 map showing the flight itself. `MapPos` gained `Up` (global altitude) so a flight area can be placed at the
 right height; it is server-side only and not sent on the wire (the wire keeps X/Z for display).
+
+---
+
+## D-027 A scout takes a stand-off recon picture before it overflies the area
+
+**Date:** 2026-12-22
+
+**Context.** D-026 had the scout fly straight to the grid square and fire its recon missiles from over the
+area. The Eyeball Mk.II reaches about 20 km, so there is no reason to commit the aircraft over an unknown area
+before looking at it.
+
+**Decision.** `CommanderAirModel` gained the stand-off geometry (pure, unit-tested):
+`ScoutStandOffMeters = 20000`, `ScoutStandOffMargin = 2000`, `ScoutStandOffSettleSeconds = 30`,
+`StandOffPoint` (on the line out from the area centre at the stand-off distance, north when the aircraft is
+on the centre), `AtStandOff` (at that range ± margin) and `ShouldOverpass` (shot fired and settle elapsed). A
+scout flight now runs in two phases: it holds at the stand-off point, fires one recon missile at the centre
+when in range, keeps station for the settle wait, then commits to the overpass and fires the rest over the
+area. The hold point is the stand-off point until the overpass starts; the area destination clamp is off in
+the stand-off phase.
+
+**Consequences.** The first picture of a square arrives before the aircraft is near anything; the overpass
+only happens after that. The 20 km / 2 km / 30 s values are model constants, not config keys yet.
