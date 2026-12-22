@@ -76,6 +76,29 @@ namespace NoCampaign.Tests
             seizeState.Subtasks.Add(seize);
             Program.Check(CommanderFocusState.TryValidate(seizeState, out error), "SEIZE subtask is valid: " + error);
 
+            CommanderFocusState planState = Good();
+            var plan = new CommanderPlanState();
+            plan.AttackFromName = "Feldspar";
+            plan.AttackFromX = 100f;
+            plan.AttackFromZ = 200f;
+            plan.DefendName = "Base";
+            plan.DefendX = 0f;
+            plan.DefendZ = 0f;
+            planState.Plan = plan;
+            Program.Check(CommanderFocusState.TryValidate(planState, out error), "plan state is valid: " + error);
+
+            CommanderFocusState badPlan = Good();
+            badPlan.Plan = new CommanderPlanState { AttackFromName = "X", DefendName = "Y", AttackFromX = float.NaN };
+            Program.Check(!CommanderFocusState.TryValidate(badPlan, out error), "non-finite plan position rejected");
+
+            CommanderFocusState longPlanName = Good();
+            longPlanName.Plan = new CommanderPlanState
+            {
+                AttackFromName = new string('p', CommanderFocusState.MaxFaction + 1),
+                DefendName = "B",
+            };
+            Program.Check(!CommanderFocusState.TryValidate(longPlanName, out error), "oversized plan name rejected");
+
             CommanderFocusState prepState = Good();
             var prep = new CommanderPrepState();
             prep.Kind = PrepKind.Tbm;

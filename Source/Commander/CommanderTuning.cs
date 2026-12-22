@@ -4,11 +4,8 @@ namespace NoCampaign.Commander
 {
     public sealed class CommanderTuning
     {
-        /// <summary>Minimum time a focus holds before a better candidate may replace it, in seconds.</summary>
-        public float HoldSeconds = 60f;
-
-        /// <summary>How much better a challenger must score than the incumbent to replace it inside the hold margin.</summary>
-        public float SwapMargin = 1.25f;
+        /// <summary>Minimum time the grand plan holds before it may be reviewed and replaced, in seconds (20 minutes).</summary>
+        public float PlanSeconds = 1200f;
 
         /// <summary>Radius the ring shows when an objective has none of its own, in metres.</summary>
         public float DefaultRadius = 4000f;

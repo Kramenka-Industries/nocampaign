@@ -21,14 +21,17 @@ namespace NoCampaign.Commander
         private const float FocusLabelSize = 14f;
         private const float SubtaskLabelSize = 11f;
         private const float LabelGap = 10f;
+        private const float PlanMarkerRadius = 1500f;
 
         private const byte TierFocus = 0;
         private const byte TierSubtask = 1;
         private const byte TierPrep = 2;
+        private const byte TierPlan = 3;
 
         private static readonly Color FocusColor = new Color(1f, 0.549f, 0.102f, 0.95f);
         private static readonly Color SubtaskColor = new Color(1f, 0.78f, 0.42f, 0.9f);
         private static readonly Color PrepColor = new Color(0.35f, 0.85f, 1f, 0.9f);
+        private static readonly Color PlanColor = new Color(0.55f, 1f, 0.55f, 0.9f);
         private static readonly Color PlateColor = new Color(0f, 0f, 0f, 0.6f);
 
         /// <summary>One marker to draw this refresh: the focus itself, one of its subtasks, or one of its preparations.</summary>
@@ -237,6 +240,37 @@ namespace NoCampaign.Commander
                     spec.Detail = string.Empty;
                     _specs.Add(spec);
                 }
+
+                // The grand plan: where the attack goes from and which base is being held. Small green rings,
+                // the same for the whole plan, so the map shows the axis without moving every tick.
+                CommanderPlanState plan = state.Plan;
+                if (plan != null)
+                {
+                    if (!string.IsNullOrEmpty(plan.DefendName))
+                    {
+                        var defend = new Spec();
+                        defend.Tier = TierPlan;
+                        defend.X = plan.DefendX;
+                        defend.Z = plan.DefendZ;
+                        defend.Radius = PlanMarkerRadius;
+                        defend.Title = "HOLD \u00b7 " + plan.DefendName;
+                        defend.Detail = string.Empty;
+                        _specs.Add(defend);
+                    }
+
+                    if (!string.IsNullOrEmpty(plan.AttackFromName) &&
+                        (plan.AttackFromX != plan.DefendX || plan.AttackFromZ != plan.DefendZ))
+                    {
+                        var attack = new Spec();
+                        attack.Tier = TierPlan;
+                        attack.X = plan.AttackFromX;
+                        attack.Z = plan.AttackFromZ;
+                        attack.Radius = PlanMarkerRadius;
+                        attack.Title = "ATTACK \u00b7 " + plan.AttackFromName;
+                        attack.Detail = string.Empty;
+                        _specs.Add(attack);
+                    }
+                }
             }
         }
 
@@ -244,6 +278,7 @@ namespace NoCampaign.Commander
         {
             if (tier == TierFocus) return FocusColor;
             if (tier == TierPrep) return PrepColor;
+            if (tier == TierPlan) return PlanColor;
             return SubtaskColor;
         }
 

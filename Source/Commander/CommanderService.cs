@@ -297,10 +297,11 @@ namespace NoCampaign.Commander
                     bool subtasksChanged = SubtasksDiffer(previous, decision.Focus);
                     bool prepChanged = PrepDiffer(previous, decision.Focus);
                     bool strategicChanged = StrategicChanged(previous, decision.Focus);
-                    if (decision.Changed || subtasksChanged || prepChanged || strategicChanged)
+                    bool planChanged = PlanDiffer(previous, decision.Focus);
+                    if (decision.Changed || subtasksChanged || prepChanged || strategicChanged || planChanged)
                     {
                         if (decision.Changed) SinceByHq[hq] = now;
-                        Announce(hq, decision, decision.Changed, prepChanged, strategicChanged, now);
+                        Announce(hq, decision, decision.Changed, prepChanged, strategicChanged, planChanged, now);
                     }
                 }
             }
@@ -315,7 +316,7 @@ namespace NoCampaign.Commander
         }
 
         private static void Announce(FactionHQ hq, FocusDecision decision, bool focusChanged, bool prepChanged,
-            bool strategicChanged, float now)
+            bool strategicChanged, bool planChanged, float now)
         {
             Focus focus = decision.Focus;
             CommanderFocusState state = null;
@@ -331,10 +332,15 @@ namespace NoCampaign.Commander
                 Debug.Log("[NoCampaign] Commander " + hq.faction.factionName + ": priority " + focus.Label +
                     " (" + focus.Kind + ", score " + focus.Score.ToString("0.000") + ", " + focus.Reason + ")" +
                     Factors(focus) + " intel=" + IntelText(focus) + EscalationText(focus) +
-                    Subtasks(focus) + PreparationText(focus));
+                    PlanText(focus) + Subtasks(focus) + PreparationText(focus));
 
                 if (Config.AnnounceInChat.Value)
                 {
+                    if (planChanged)
+                    {
+                        AnnounceLine(hq, PlanLine(FactionName(hq), focus));
+                    }
+
                     if (focusChanged)
                     {
                         AnnounceInChat(hq, focus);
@@ -356,6 +362,34 @@ namespace NoCampaign.Commander
             {
                 CommanderNet.SendToHq(hq, state);
             }
+        }
+
+        /// <summary>The grand plan in the log line: target, attack line origin and anchor base.</summary>
+        private static string PlanText(Focus focus)
+        {
+            CommanderPlan plan = focus.Plan;
+            if (plan == null || string.IsNullOrEmpty(plan.TargetId)) return string.Empty;
+            return " plan=[" + plan.TargetLabel + " from " + plan.AttackFromName + ", hold " + plan.DefendName + "]";
+        }
+
+        /// <summary>The chat line announcing a new grand plan.</summary>
+        private static string PlanLine(string faction, Focus focus)
+        {
+            CommanderPlan plan = focus.Plan;
+            if (plan == null || string.IsNullOrEmpty(plan.TargetId)) return null;
+            return "COMMAND (" + faction + "): plan - take " + plan.TargetLabel + " from " + plan.AttackFromName +
+                   ", hold " + plan.DefendName;
+        }
+
+        /// <summary>True when the grand plan changed (new target, attack line or anchor) between two evaluations.</summary>
+        private static bool PlanDiffer(Focus left, Focus right)
+        {
+            CommanderPlan a = left == null ? null : left.Plan;
+            CommanderPlan b = right == null ? null : right.Plan;
+            if (a == null || b == null) return !ReferenceEquals(a, b) && (a != null || b != null);
+            if (a.TargetId != b.TargetId || a.AttackFromName != b.AttackFromName || a.DefendName != b.DefendName) return true;
+            return a.AttackFromPosition.East != b.AttackFromPosition.East || a.AttackFromPosition.North != b.AttackFromPosition.North ||
+                   a.DefendPosition.East != b.DefendPosition.East || a.DefendPosition.North != b.DefendPosition.North;
         }
 
         private static string EscalationText(Focus focus)
@@ -1026,6 +1060,16 @@ namespace NoCampaign.Commander
             }
 
             if (left.StrategicReached != right.StrategicReached) return false;
+
+            CommanderPlanState leftPlan = left.Plan;
+            CommanderPlanState rightPlan = right.Plan;
+            if ((leftPlan == null) != (rightPlan == null)) return false;
+            if (leftPlan != null)
+            {
+                if (leftPlan.AttackFromName != rightPlan.AttackFromName || leftPlan.DefendName != rightPlan.DefendName ||
+                    leftPlan.AttackFromX != rightPlan.AttackFromX || leftPlan.AttackFromZ != rightPlan.AttackFromZ ||
+                    leftPlan.DefendX != rightPlan.DefendX || leftPlan.DefendZ != rightPlan.DefendZ) return false;
+            }
             if (left.Preparation.Count != right.Preparation.Count) return false;
             for (int i = 0; i < left.Preparation.Count; i++)
             {

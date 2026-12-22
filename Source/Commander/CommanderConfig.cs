@@ -13,8 +13,7 @@ namespace NoCampaign.Commander
         public readonly ConfigEntry<bool> AnnounceInChat;
         public readonly ConfigEntry<bool> SyncFocus;
         public readonly ConfigEntry<bool> ShowOnMap;
-        public readonly ConfigEntry<float> HoldSeconds;
-        public readonly ConfigEntry<float> SwapMargin;
+        public readonly ConfigEntry<float> PlanMinutes;
         public readonly ConfigEntry<bool> DebugLog;
 
         public CommanderConfig(ConfigFile config)
@@ -29,22 +28,18 @@ namespace NoCampaign.Commander
                 "Send the focus to clients that run this mod, over the game's own connection.");
             ShowOnMap = config.Bind(Section, "Show on map", true,
                 "Draw the focus ring and label on the map and minimap.");
-            HoldSeconds = config.Bind(Section, "Hold seconds", 60f,
-                "Minimum time a focus holds before a better candidate may replace it.");
-            SwapMargin = config.Bind(Section, "Swap margin", 1.25f,
-                "How much better a challenger must score than the current focus to replace it.");
+            PlanMinutes = config.Bind(Section, "Plan minutes", 20f,
+                "How long the grand plan (which objective to take first, the attack line, the base held) is kept before review.");
             DebugLog = config.Bind(Section, "Debug logging", false,
                 "Log candidate scoring and the AI targets the commander swapped.");
         }
 
-        /// <summary>The model's tuning with the configured hold and swap margin.</summary>
+        /// <summary>The model's tuning with the configured plan length.</summary>
         public CommanderTuning Tuning()
         {
             var tuning = new CommanderTuning();
-            float hold = HoldSeconds.Value;
-            float margin = SwapMargin.Value;
-            if (hold >= 0f) tuning.HoldSeconds = hold;
-            if (margin >= 1f) tuning.SwapMargin = margin;
+            float minutes = PlanMinutes.Value;
+            if (minutes >= 0f) tuning.PlanSeconds = minutes * 60f;
             return tuning;
         }
 

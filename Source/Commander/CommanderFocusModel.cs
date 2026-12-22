@@ -49,32 +49,28 @@ namespace NoCampaign.Commander
                 return decision;
             }
 
-            FocusCandidate best = candidates[0];
-            FocusCandidate incumbent = null;
-            if (inputs.Previous != null)
+            CommanderPlan plan = CommanderPlanModel.Choose(candidates, inputs, tuning,
+                inputs.Previous == null ? null : inputs.Previous.Plan, inputs.Now);
+            decision.Plan = plan;
+
+            // The grand plan pins the focus: while its target is still live the commander stays on it and a
+            // better-scoring objective does not pull the focus away until the plan is up for review (20 minutes).
+            // Threats are answered by subtasks and preparations, not by changing the focus.
+            FocusCandidate chosen = candidates[0];
+            if (plan != null && !string.IsNullOrEmpty(plan.TargetId))
             {
                 for (int i = 0; i < candidates.Count; i++)
                 {
-                    if (candidates[i].Id == inputs.Previous.Id)
+                    if (candidates[i].Id == plan.TargetId)
                     {
-                        incumbent = candidates[i];
+                        chosen = candidates[i];
                         break;
                     }
                 }
             }
 
-            FocusCandidate chosen = best;
-            if (incumbent != null)
-            {
-                bool holding = inputs.Now - inputs.PreviousSince < tuning.HoldSeconds;
-                bool notClearlyBetter = best.Score <= incumbent.Score * tuning.SwapMargin;
-                if (holding || notClearlyBetter)
-                {
-                    chosen = incumbent;
-                }
-            }
-
             decision.Focus = ToFocus(chosen);
+            decision.Focus.Plan = plan;
             CommanderSubtaskModel.Build(decision.Focus, inputs, tuning);
             CommanderPrepModel.Build(decision.Focus, inputs, tuning);
             decision.Changed = inputs.Previous == null || chosen.Id != inputs.Previous.Id;

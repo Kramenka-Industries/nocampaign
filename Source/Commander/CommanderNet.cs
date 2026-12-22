@@ -35,6 +35,13 @@ namespace NoCampaign.Commander
         public string Label;
         public string Reason;
         public byte StrategicReached;
+        public byte HasPlan;
+        public float AttackX;
+        public float AttackZ;
+        public float DefendX;
+        public float DefendZ;
+        public string AttackFromName;
+        public string DefendName;
         public CommanderSubtaskMessage[] Subtasks;
         public CommanderPrepMessage[] Preparation;
     }
@@ -245,6 +252,17 @@ namespace NoCampaign.Commander
             message.Reason = state.Reason;
             message.StrategicReached = (byte)(state.StrategicReached ? 1 : 0);
 
+            if (state.Plan != null)
+            {
+                message.HasPlan = 1;
+                message.AttackX = state.Plan.AttackFromX;
+                message.AttackZ = state.Plan.AttackFromZ;
+                message.DefendX = state.Plan.DefendX;
+                message.DefendZ = state.Plan.DefendZ;
+                message.AttackFromName = state.Plan.AttackFromName;
+                message.DefendName = state.Plan.DefendName;
+            }
+
             int prepCount = state.Preparation == null
                 ? 0
                 : state.Preparation.Count > CommanderFocusState.MaxPrep ? CommanderFocusState.MaxPrep : state.Preparation.Count;
@@ -311,6 +329,17 @@ namespace NoCampaign.Commander
             writer.WriteString(message.Label ?? string.Empty, CommanderFocusState.MaxLabel);
             writer.WriteString(message.Reason ?? string.Empty, CommanderFocusState.MaxReason);
             writer.WriteByte(message.StrategicReached);
+            writer.WriteByte(message.HasPlan);
+            if (message.HasPlan != 0)
+            {
+                writer.WriteSingle(message.AttackX);
+                writer.WriteSingle(message.AttackZ);
+                writer.WriteSingle(message.DefendX);
+                writer.WriteSingle(message.DefendZ);
+                writer.WriteString(message.AttackFromName ?? string.Empty, CommanderFocusState.MaxFaction);
+                writer.WriteString(message.DefendName ?? string.Empty, CommanderFocusState.MaxFaction);
+            }
+
 
             int prepCount = message.Preparation == null
                 ? 0
@@ -360,6 +389,17 @@ namespace NoCampaign.Commander
             message.Label = reader.ReadString(CommanderFocusState.MaxLabel);
             message.Reason = reader.ReadString(CommanderFocusState.MaxReason);
             message.StrategicReached = reader.ReadByte();
+            message.HasPlan = reader.ReadByte();
+            if (message.HasPlan != 0)
+            {
+                message.AttackX = reader.ReadSingle();
+                message.AttackZ = reader.ReadSingle();
+                message.DefendX = reader.ReadSingle();
+                message.DefendZ = reader.ReadSingle();
+                message.AttackFromName = reader.ReadString(CommanderFocusState.MaxFaction);
+                message.DefendName = reader.ReadString(CommanderFocusState.MaxFaction);
+            }
+
 
             int prepCount = reader.ReadByte();
             if (prepCount > CommanderFocusState.MaxPrep) prepCount = CommanderFocusState.MaxPrep;
@@ -439,6 +479,20 @@ namespace NoCampaign.Commander
             }
 
             state.StrategicReached = message.StrategicReached != 0;
+            if (message.HasPlan != 0)
+            {
+                string attackName = CommanderText.Clamp(message.AttackFromName, CommanderFocusState.MaxFaction);
+                string defendName = CommanderText.Clamp(message.DefendName, CommanderFocusState.MaxFaction);
+                var plan = new CommanderPlanState();
+                plan.AttackFromX = message.AttackX;
+                plan.AttackFromZ = message.AttackZ;
+                plan.DefendX = message.DefendX;
+                plan.DefendZ = message.DefendZ;
+                plan.AttackFromName = attackName;
+                plan.DefendName = defendName;
+                state.Plan = plan;
+            }
+
             if (message.Preparation != null)
             {
                 for (int i = 0; i < message.Preparation.Length && state.Preparation.Count < CommanderFocusState.MaxPrep; i++)

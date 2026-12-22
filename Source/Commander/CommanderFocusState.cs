@@ -29,10 +29,21 @@ namespace NoCampaign.Commander
         public uint UnitId;
     }
 
+    /// <summary>The grand plan as it is drawn and sent: the attack line origin and the anchor base held.</summary>
+    public sealed class CommanderPlanState
+    {
+        public string AttackFromName = string.Empty;
+        public float AttackFromX;
+        public float AttackFromZ;
+        public string DefendName = string.Empty;
+        public float DefendX;
+        public float DefendZ;
+    }
+
     public sealed class CommanderFocusState
     {
-        /// <summary>7 adds the pre-strategic preparation list.</summary>
-        public const byte CurrentProtocol = 7;
+        /// <summary>8 adds the grand plan (attack line origin and anchor base).</summary>
+        public const byte CurrentProtocol = 8;
         public const int MaxLabel = CommanderFocusModel.MaxLabel;
         public const int MaxReason = CommanderFocusModel.MaxReason;
         public const int MaxFaction = 32;
@@ -69,6 +80,9 @@ namespace NoCampaign.Commander
         /// <summary>True once the strategic escalation threshold is reached (nuclear release).</summary>
         public bool StrategicReached;
 
+        /// <summary>The grand plan the focus follows, or null when there is one none.</summary>
+        public CommanderPlanState Plan;
+
         /// <summary>Builds the display state for a decision. The state is valid: radius, text and coordinates are clamped.</summary>
         public static CommanderFocusState FromFocus(Focus focus, int revision, string faction)
         {
@@ -100,6 +114,18 @@ namespace NoCampaign.Commander
             }
 
             state.StrategicReached = focus.Escalation != null && focus.Escalation.StrategicReached;
+
+            if (focus.Plan != null && !string.IsNullOrEmpty(focus.Plan.TargetId))
+            {
+                var plan = new CommanderPlanState();
+                plan.AttackFromName = CommanderText.Clamp(focus.Plan.AttackFromName, MaxFaction);
+                plan.AttackFromX = focus.Plan.AttackFromPosition.East;
+                plan.AttackFromZ = focus.Plan.AttackFromPosition.North;
+                plan.DefendName = CommanderText.Clamp(focus.Plan.DefendName, MaxFaction);
+                plan.DefendX = focus.Plan.DefendPosition.East;
+                plan.DefendZ = focus.Plan.DefendPosition.North;
+                state.Plan = plan;
+            }
 
             for (int i = 0; i < focus.Preparation.Count && i < MaxPrep; i++)
             {
@@ -179,6 +205,35 @@ namespace NoCampaign.Commander
             if (!TryValidatePreparation(state, out prepError))
             {
                 error = prepError;
+                return false;
+            }
+
+            string planError;
+            if (!TryValidatePlan(state, out planError))
+            {
+                error = planError;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool TryValidatePlan(CommanderFocusState state, out string error)
+        {
+            error = string.Empty;
+            CommanderPlanState plan = state.Plan;
+            if (plan == null) return true;
+
+            if (!CommanderText.Finite(plan.AttackFromX) || !CommanderText.Finite(plan.AttackFromZ) ||
+                !CommanderText.Finite(plan.DefendX) || !CommanderText.Finite(plan.DefendZ))
+            {
+                error = "plan position not finite";
+                return false;
+            }
+
+            if ((plan.AttackFromName ?? string.Empty).Length > MaxFaction || (plan.DefendName ?? string.Empty).Length > MaxFaction)
+            {
+                error = "plan name too long";
                 return false;
             }
 
@@ -306,6 +361,18 @@ namespace NoCampaign.Commander
             }
 
             copy.StrategicReached = state.StrategicReached;
+            if (state.Plan != null)
+            {
+                var plan = new CommanderPlanState();
+                plan.AttackFromName = CommanderText.Clamp(state.Plan.AttackFromName, MaxFaction);
+                plan.AttackFromX = state.Plan.AttackFromX;
+                plan.AttackFromZ = state.Plan.AttackFromZ;
+                plan.DefendName = CommanderText.Clamp(state.Plan.DefendName, MaxFaction);
+                plan.DefendX = state.Plan.DefendX;
+                plan.DefendZ = state.Plan.DefendZ;
+                copy.Plan = plan;
+            }
+
             for (int i = 0; i < state.Preparation.Count && i < MaxPrep; i++)
             {
                 CommanderPrepState prep = state.Preparation[i];

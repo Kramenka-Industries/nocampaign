@@ -84,6 +84,39 @@ namespace NoCampaign.Commander
         public float Score;
     }
 
+    /// <summary>
+    /// The faction's grand plan, set at the start of the match and held for at least 20 minutes: which objective
+    /// to take first, which airbase the attack goes from, and which of our own airbases is the anchor to hold.
+    /// The focus stays on the plan's target while it lives; threats are answered by subtasks and preparations,
+    /// not by changing the plan. See docs/PLAN.md and DECISIONS.md D-021.
+    /// </summary>
+    public sealed class CommanderPlan
+    {
+        /// <summary>Candidate id of the objective the plan attacks (e.g. "objective:feldspar"); empty for no plan.</summary>
+        public string TargetId = string.Empty;
+
+        public string TargetLabel = string.Empty;
+        public MapPos TargetPosition;
+        public float TargetRadius;
+
+        /// <summary>Our airbase the attack goes from (the attack line's origin).</summary>
+        public string AttackFromName = string.Empty;
+        public MapPos AttackFromPosition;
+
+        /// <summary>Our airbase to hold (the defensive anchor).</summary>
+        public string DefendName = string.Empty;
+        public MapPos DefendPosition;
+
+        /// <summary>When the plan was chosen (the same clock as <see cref="CommanderInputs.Now"/>).</summary>
+        public float StartedAt = float.NegativeInfinity;
+
+        /// <summary>Seconds the plan has held, for the log and the map.</summary>
+        public float Held(float now)
+        {
+            return now - StartedAt;
+        }
+    }
+
     /// <summary>One of the (at most three) tasks the commander sets to reach the focus.</summary>
     public sealed class Subtask
     {
@@ -190,12 +223,16 @@ namespace NoCampaign.Commander
 
         /// <summary>Where the war stands on escalation, as read this evaluation.</summary>
         public EscalationInput Escalation;
+
+        /// <summary>The faction's grand plan the focus follows, or null when there is nothing to plan.</summary>
+        public CommanderPlan Plan;
     }
 
     /// <summary>The model's answer for one evaluation: the focus, whether it changed, and the ranking it came from.</summary>
     public sealed class FocusDecision
     {
         public Focus Focus;
+        public CommanderPlan Plan;
         public bool Changed;
         public List<FocusCandidate> Ranked = new List<FocusCandidate>();
     }

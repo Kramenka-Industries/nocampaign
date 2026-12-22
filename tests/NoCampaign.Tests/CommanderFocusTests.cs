@@ -13,9 +13,6 @@ namespace NoCampaign.Tests
             SingleObjectiveBecomesFocus();
             SameInputsGiveTheSameAnswer();
             TiesPreferTheIncumbent();
-            HoldKeepsTheIncumbent();
-            AfterTheHoldABetterChallengerWins();
-            TheSwapMarginProtectsTheIncumbent();
             ACompletedIncumbentIsReplacedAtOnce();
             ObjectivesWithoutPositionOrFactionAreIgnored();
             ObjectivesWithoutWeightAreIgnored();
@@ -78,63 +75,6 @@ namespace NoCampaign.Tests
             FocusDecision second = CommanderFocusModel.Evaluate(inputs, tuning);
             Program.Equal("objective:alpha", second.Focus.Id, "an equal challenger never replaces the incumbent");
             Program.Check(!second.Changed, "an equal challenger is no change");
-        }
-
-        private static void HoldKeepsTheIncumbent()
-        {
-            var tuning = new CommanderTuning();
-            CommanderInputs inputs = Base();
-            inputs.Objectives.Add(Objective("weak", 0f, CommanderObjectiveTypes.ReachUnits));
-            FocusDecision first = CommanderFocusModel.Evaluate(inputs, tuning);
-
-            CommanderInputs next = Base();
-            next.Objectives.Add(Objective("weak", 0f, CommanderObjectiveTypes.ReachUnits));
-            next.Objectives.Add(Objective("strong", 0f));
-            next.Now = Now + 10f;
-            next.Previous = first.Focus;
-            next.PreviousSince = Now;
-            FocusDecision second = CommanderFocusModel.Evaluate(next, tuning);
-
-            Program.Equal("objective:weak", second.Focus.Id, "hold time keeps the weaker incumbent");
-            Program.Check(!second.Changed, "holding is not a change");
-        }
-
-        private static void AfterTheHoldABetterChallengerWins()
-        {
-            var tuning = new CommanderTuning();
-            CommanderInputs inputs = Base();
-            inputs.Objectives.Add(Objective("weak", 0f, CommanderObjectiveTypes.ReachUnits));
-            FocusDecision first = CommanderFocusModel.Evaluate(inputs, tuning);
-
-            CommanderInputs next = Base();
-            next.Objectives.Add(Objective("weak", 0f, CommanderObjectiveTypes.ReachUnits));
-            next.Objectives.Add(Objective("strong", 0f));
-            next.Now = Now + 120f;
-            next.Previous = first.Focus;
-            next.PreviousSince = Now;
-            FocusDecision second = CommanderFocusModel.Evaluate(next, tuning);
-
-            Program.Equal("objective:strong", second.Focus.Id, "a clearly better challenger wins after the hold");
-            Program.Check(second.Changed, "a new focus is a change");
-        }
-
-        private static void TheSwapMarginProtectsTheIncumbent()
-        {
-            var tuning = new CommanderTuning();
-            CommanderInputs inputs = Base();
-            inputs.Objectives.Add(Objective("reach", 0f, CommanderObjectiveTypes.ReachWaypoints));
-            FocusDecision first = CommanderFocusModel.Evaluate(inputs, tuning);
-
-            CommanderInputs next = Base();
-            next.Objectives.Add(Objective("reach", 0f, CommanderObjectiveTypes.ReachWaypoints));
-            next.Objectives.Add(Objective("units", 0f, CommanderObjectiveTypes.ReachUnits));
-            next.Now = Now + 120f;
-            next.Previous = first.Focus;
-            next.PreviousSince = Now;
-            FocusDecision second = CommanderFocusModel.Evaluate(next, tuning);
-
-            Program.Equal("objective:reach", second.Focus.Id, "a challenger inside the swap margin does not replace");
-            Program.Check(!second.Changed, "keeping the incumbent is no change");
         }
 
         private static void ACompletedIncumbentIsReplacedAtOnce()

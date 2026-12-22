@@ -485,3 +485,28 @@ crossed (`CommanderService.strategicSince`, reset on mission change/end) and fil
 **Consequences.** After nuclear release the map keeps showing cyan preparations; the TBM ring stays but
 its 0.6 score puts it below the other preparations, so at the five-preparation cap it is the first to fall
 off the list. The crossover time is approximate to the 5 s evaluation tick.
+
+---
+
+## D-021 A grand plan set at the start, held 20 minutes, pins the focus
+
+**Date:** 2026-12-22
+
+**Context.** In Escalation on Heartland the focus flip-flopped between two bases: the 60 s hold and 1.25
+swap margin let any two candidates whose scores crossed swap places, and both were rescored every 5 s. The
+commander had no memory of a plan, so every tick re-argued the same question.
+
+**Decision.** A pure `CommanderPlanModel` chooses a **grand plan** when there is none or the previous one is
+due for review: the target is the highest-ranked *objective* candidate (a defend candidate is a reaction, not
+a plan); the attack line is the nearest launch-capable airbase to it; the anchor to hold is the own airbase
+under the most enemy pressure, falling back to the attack base. The plan is kept for `PlanSeconds`
+(20 minutes, config `Plan minutes`) while its target is still a live candidate; a finished target replaces it
+at once. While a plan exists its target is **the focus** — the old hold/swap path is gone (HoldSeconds and
+SwapMargin are removed, and with them the flip-flop). The plan travels with the focus state (protocol 8),
+is logged (`plan=[… from …, hold …]`), announced once per plan (`COMMAND (faction): plan - take … from …,
+hold …`), and drawn as small green `ATTACK`/`HOLD` rings. Threats are still answered by subtasks (DCA, CAP,
+CAS) and preparations, and the DCA screen falls back to the anchor base when nothing is under pressure.
+
+**Consequences.** The main goal is stable for the whole plan window; a base under attack no longer takes the
+focus over — it gets a DCA/CAS subtask instead. A mission with no objectives plans on the top defend
+candidate. `TiesPreferTheIncumbent` now holds through the plan, not the old hold timer.

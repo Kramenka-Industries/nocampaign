@@ -210,11 +210,23 @@ namespace NoCampaign.Commander
 
             if (bestLabel == null)
             {
-                OwnAssetInput launch = NearestAirbase(inputs.Airbases, focus.Position);
-                if (launch == null) return;
-                bestLabel = launch.Name;
-                bestReason = assetReason;
-                bestPosition = launch.Position;
+                // Nothing is under pressure: screen the plan's anchor airbase if there is a plan, else the base
+                // nearest the focus. The anchor stays the same for the whole plan, so the screen does not wander.
+                CommanderPlan plan = focus.Plan;
+                if (plan != null && !string.IsNullOrEmpty(plan.DefendName))
+                {
+                    bestLabel = plan.DefendName;
+                    bestReason = assetReason;
+                    bestPosition = plan.DefendPosition;
+                }
+                else
+                {
+                    OwnAssetInput launch = NearestAirbase(inputs.Airbases, focus.Position);
+                    if (launch == null) return;
+                    bestLabel = launch.Name;
+                    bestReason = assetReason;
+                    bestPosition = launch.Position;
+                }
             }
 
             Subtask dca = New(SubtaskKind.Dca, "DCA", bestLabel, bestReason, bestPosition, tuning.ScreenRadius, 0u);
