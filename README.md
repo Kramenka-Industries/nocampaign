@@ -37,12 +37,14 @@ commander that picks a priority focus for each faction and tells the players wha
 - **Players see it.** A read-only amber ring and a label (`PRIORITY · <name>` and the reason) appear
   on the full map and minimap for the local faction. They are not drawings: no eraser, no undo, no
   channel.
-- **Everyone hears it.** Each focus change is announced in server chat as
-  `COMMAND (<faction>): priority <name> - <reason>`, for every player including unmodified ones.
+- **Players hear their own side.** Each focus change is announced in server chat as
+  `COMMAND (<faction>): priority <name> - <reason>` to that faction's players and to spectators;
+  a player in the other faction never sees it. Unmodified clients get the line too.
+- **Spectators see both sides.** A spectator sees one ring per faction, labelled with the faction
+  name. As soon as you join a faction you see only your own faction's ring and chat line.
 - **Modded clients see the same focus.** The server sends the focus state as its own Mirage message
-  on the game's own connection, only to same-session clients that announced themselves by running
-  the `/nocampaign` server command (a client on a vanilla server sends nothing). Chat and the AI
-  bias stay server-side only.
+  on the game's own connection, only to same-session clients that announced themselves (a client on a
+  vanilla server sends nothing). Chat and the AI bias stay server-side only.
 
 Commander settings live in the plugin's config file under `Commander`:
 

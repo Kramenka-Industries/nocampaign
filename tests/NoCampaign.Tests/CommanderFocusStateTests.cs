@@ -21,7 +21,7 @@ namespace NoCampaign.Tests
             focus.Position = new MapPos(1000f, -2000f);
             focus.Radius = 5000f;
 
-            CommanderFocusState state = CommanderFocusState.FromFocus(focus, 7);
+            CommanderFocusState state = CommanderFocusState.FromFocus(focus, 7, "Boscali");
             string error;
             Program.Check(CommanderFocusState.TryValidate(state, out error), "a state made from a focus is valid: " + error);
             Program.Equal(CommanderFocusState.CurrentProtocol, state.Protocol, "protocol stamped");
@@ -30,6 +30,7 @@ namespace NoCampaign.Tests
             Program.Equal(-2000f, state.Z, "north into Z");
             Program.Equal(FocusKind.Objective, state.Kind, "kind kept");
             Program.Equal("Alpha", state.Label, "label kept");
+            Program.Equal("Boscali", state.Faction, "faction kept");
         }
 
         private static void BadPayloadsAreRejected()
@@ -39,7 +40,7 @@ namespace NoCampaign.Tests
             Program.Check(!CommanderFocusState.TryValidate(null, out error), "null rejected");
 
             CommanderFocusState wrongProtocol = Good();
-            wrongProtocol.Protocol = 2;
+            wrongProtocol.Protocol = CommanderFocusState.CurrentProtocol + 1;
             Program.Check(!CommanderFocusState.TryValidate(wrongProtocol, out error), "other protocol rejected");
 
             CommanderFocusState nan = Good();
@@ -70,8 +71,11 @@ namespace NoCampaign.Tests
             badKind.Kind = (FocusKind)9;
             Program.Check(!CommanderFocusState.TryValidate(badKind, out error), "unknown kind rejected");
 
+            CommanderFocusState longFaction = Good();
+            longFaction.Faction = new string('f', CommanderFocusState.MaxFaction + 1);
+            Program.Check(!CommanderFocusState.TryValidate(longFaction, out error), "oversized faction rejected");
+
             CommanderFocusState normalized = Good();
-            normalized.Protocol = 1;
             normalized.Label = new string('y', 100);
             normalized.Radius = 5f;
             CommanderFocusState copy = CommanderFocusState.Normalize(normalized);
@@ -88,6 +92,7 @@ namespace NoCampaign.Tests
             state.Y = 0f;
             state.Z = 200f;
             state.Radius = 4000f;
+            state.Faction = "Boscali";
             state.Label = "Alpha";
             state.Reason = "objective in reach";
             return state;

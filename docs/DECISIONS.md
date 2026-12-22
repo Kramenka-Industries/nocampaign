@@ -296,3 +296,33 @@ modded clients of that faction.
 **Consequences.** Both factions' announcements appear in the same chat scroll; the faction name disambiguates them.
 If a per-faction server chat line is wanted later, `ChatManager.RpcTargetServerMessage(player.Owner, …)` can be called
 directly per player of the faction instead.
+
+---
+
+## D-014 Display and chat follow the local player: own faction, or every faction for a spectator
+
+**Date:** 2026-12-22
+
+**Context.** In spectator mode the first build showed one faction's ring (whichever HQ happened to be first) while
+the chat line went to everyone via `ServerChat.SendToAll`, so a spectator heard both factions and saw one ring.
+A spectator in the game is a `SpectatorPlayer` (`BasePlayer`, not `Player`) and `GameManager.GetLocalHQ` is false
+for them; a `Player` who has not joined a faction yet has `HQ == null` and behaves the same way for our purposes.
+
+**Decision.**
+- **Map:** `CommanderService` keeps a list of displayed states. A player in a faction sees only that faction's
+  state; a spectator (no local HQ) sees every faction's state, each labelled with its faction name. The state
+  carries the faction name (protocol 2) so a spectator holds one per side.
+- **Network:** a peer in a faction receives only its own faction's focus; a spectator peer receives every
+  faction's. The faction is read from the connection at send time, so a spectator who joins a faction mid-mission
+  stops receiving the other side's without needing a new hello.
+- **Chat:** one line per focus change, sent per player with `ChatManager.RpcTargetServerMessage` to that
+  faction's players and to spectators; players of another faction do not see it. `ServerChat.SendToAll` is no
+  longer used.
+- **Announcement:** the client's hello is now a custom `CommanderHelloMessage`, not the chat command. The chat
+  command (`/nocampaign`) stays registered only as the synced availability signal: the game's `CmdExecuteCommand`
+  disconnects any sender without a normal `Player`, so a spectator running it would be dropped. The hello message
+  is safe for spectators because our own server handler reads the faction with `TryGetPlayer<Player>`, which
+  simply fails for them.
+
+**Consequences.** A spectator sees both rings (faction-prefixed) and both chat lines; joining a faction narrows
+both to that faction. Protocol version is now 2, so a mixed-version pair sends nothing rather than mis-decoding.

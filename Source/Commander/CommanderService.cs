@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Mirage;
 using NuclearOption;
-using NuclearOption.ModdingApi;
+using NuclearOption.Chat;
 using NuclearOption.Networking;
 using NuclearOption.SavedMission;
 using UnityEngine;
@@ -9,6 +10,8 @@ using UnityEngine;
 // Gathers the game's objective and enemy picture on the server, asks the pure focus model for a decision and
 // publishes it: to the log, to the AI target patch, to the overlay, to chat and to modded clients.
 // Server-authoritative; a client only ever displays what the server sent (docs/DECISIONS.md D-003).
+// Display scope follows the local player: in a faction only that faction's focus and chat line; a spectator
+// sees every faction's focus and hears every faction's line (docs/DECISIONS.md D-014).
 namespace NoCampaign.Commander
 {
     internal static class CommanderService
@@ -26,23 +29,55 @@ namespace NoCampaign.Commander
         private static readonly List<OwnAssetInput> airbases = new List<OwnAssetInput>();
         private static readonly List<MissionPosition.PositionResult> positions = new List<MissionPosition.PositionResult>();
 
+        /// <summary>A client's copy of each faction's focus, keyed by faction name. Unused on the server.</summary>
+        private static readonly Dictionary<string, CommanderFocusState> ReceivedByFaction = new Dictionary<string, CommanderFocusState>();
+        private static readonly List<CommanderFocusState> displayed = new List<CommanderFocusState>();
+        private static readonly List<CommanderFocusState> scratch = new List<CommanderFocusState>();
+
         private static Mission lastMission;
         private static int revision;
         private static float nextEvaluate;
         private static float nextHeartbeat;
         private static bool loggedError;
-        private static CommanderFocusState current;
+        private static FactionHQ lastLocalHq;
+        private static bool lastLocalHqKnown;
+        private static string localFactionName = string.Empty;
+        private static bool localInFaction;
 
         /// <summary>Config entries, set once by the plugin. Null until then, so nothing runs during startup.</summary>
         public static CommanderConfig Config;
 
-        /// <summary>Fired when the state the map should draw changes.</summary>
-        public static event Action CurrentChanged;
+        /// <summary>Fired when the set of states the map should draw changes.</summary>
+        public static event Action DisplayChanged;
 
-        /// <summary>What the overlay draws right now: the local faction's focus as the server decided it, or null for none.</summary>
-        public static CommanderFocusState Current
+        /// <summary>
+        /// What the overlay draws right now: the local faction's focus, or every faction's focus for a spectator.
+        /// Empty when there is nothing to show. Treat as read-only.
+        /// </summary>
+        public static IReadOnlyList<CommanderFocusState> Displayed
         {
-            get { return current; }
+            get { return displayed; }
+        }
+
+        /// <summary>Changes whenever <see cref="Displayed"/> changes content, so the overlay can skip a rebuild.</summary>
+        public static int DisplayedVersion { get; private set; }
+
+        /// <summary>True when the local player is in a faction; false for a spectator, who sees every faction.</summary>
+        public static bool LocalInFaction
+        {
+            get { return localInFaction; }
+        }
+
+        /// <summary>Short name of the local player's faction, empty for a spectator.</summary>
+        public static string LocalFactionName
+        {
+            get { return localFactionName; }
+        }
+
+        /// <summary>True when the focus belongs to the local player's own faction; always false for a spectator.</summary>
+        public static bool IsLocalFaction(string faction)
+        {
+            return localInFaction && string.Equals(localFactionName, faction, StringComparison.Ordinal);
         }
 
         public static bool Active
@@ -55,17 +90,22 @@ namespace NoCampaign.Commander
             get { return Config != null && Config.DebugLog.Value; }
         }
 
-        /// <summary>Forget every focus and the displayed state. Called when the mission ends or changes.</summary>
+        /// <summary>Forget every focus and every displayed state. Called when the mission ends or changes.</summary>
         public static void Reset()
         {
             FocusByHq.Clear();
             SinceByHq.Clear();
+            ReceivedByFaction.Clear();
             lastMission = null;
             nextEvaluate = 0f;
             nextHeartbeat = 0f;
             revision = 0;
             loggedError = false;
-            SetCurrent(null);
+            lastLocalHq = null;
+            lastLocalHqKnown = false;
+            localFactionName = string.Empty;
+            localInFaction = false;
+            SetDisplayed(null);
         }
 
         /// <summary>The focus the server chose for this headquarters, or null. Read by the AI target patch.</summary>
@@ -80,7 +120,16 @@ namespace NoCampaign.Commander
         public static CommanderFocusState StateFor(FactionHQ hq)
         {
             Focus focus = FocusFor(hq);
-            return focus == null ? null : CommanderFocusState.FromFocus(focus, revision);
+            return focus == null ? null : CommanderFocusState.FromFocus(focus, revision, FactionName(hq));
+        }
+
+        /// <summary>The faction's short name as it travels on the wire and in labels; empty when unavailable.</summary>
+        public static string FactionName(FactionHQ hq)
+        {
+            if (hq == null || hq.faction == null) return string.Empty;
+            string name = hq.faction.factionName;
+            if (string.IsNullOrEmpty(name)) name = hq.faction.factionExtendedName;
+            return CommanderText.Clamp(name, CommanderFocusState.MaxFaction);
         }
 
         /// <summary>Server tick: re-score when due and heartbeat the focus to modded clients.</summary>
@@ -104,6 +153,7 @@ namespace NoCampaign.Commander
             {
                 nextEvaluate = now + EvaluateSeconds;
                 EvaluateAll(now);
+                RebuildServerDisplayed();
             }
 
             if (now >= nextHeartbeat)
@@ -113,26 +163,112 @@ namespace NoCampaign.Commander
             }
         }
 
-        /// <summary>Sets the displayed focus (server locally, or a client from the network) and tells the overlay.</summary>
-        public static void SetCurrent(CommanderFocusState state)
+        /// <summary>
+        /// Rebuilds the display when the local player joins or leaves a faction. Cheap every frame: one reference compare.
+        /// </summary>
+        public static void TickDisplay(bool server)
         {
-            if (SameState(current, state)) return;
-            current = state;
-            Action handler = CurrentChanged;
-            if (handler != null) handler();
+            if (!Active) return;
+            FactionHQ local;
+            if (!GameManager.GetLocalHQ(out local)) local = null;
+            if (lastLocalHqKnown && ReferenceEquals(local, lastLocalHq))
+            {
+                return;
+            }
+
+            lastLocalHq = local;
+            lastLocalHqKnown = true;
+            localInFaction = local != null;
+            localFactionName = local != null ? FactionName(local) : string.Empty;
+            if (server) RebuildServerDisplayed();
+            else RefreshClientDisplay();
         }
 
         /// <summary>Called by the net layer when a client receives a validated focus from the server.</summary>
         public static void ApplyReceived(CommanderFocusState state)
         {
-            if (!Active) return;
-            SetCurrent(state);
+            if (!Active || state == null || string.IsNullOrEmpty(state.Faction)) return;
+            if (state.Revision <= 0)
+            {
+                ReceivedByFaction.Remove(state.Faction);
+            }
+            else
+            {
+                ReceivedByFaction[state.Faction] = state;
+            }
+
+            RefreshClientDisplay();
+        }
+
+        /// <summary>Called by the net layer when the server says a faction has no focus any more.</summary>
+        public static void ClearReceived(string faction)
+        {
+            if (!Active || string.IsNullOrEmpty(faction)) return;
+            if (ReceivedByFaction.Remove(faction))
+            {
+                RefreshClientDisplay();
+            }
+        }
+
+        private static void RefreshClientDisplay()
+        {
+            FactionHQ local;
+            bool inFaction = GameManager.GetLocalHQ(out local) && local != null;
+            string localName = inFaction ? FactionName(local) : null;
+
+            scratch.Clear();
+            foreach (KeyValuePair<string, CommanderFocusState> pair in ReceivedByFaction)
+            {
+                CommanderFocusState state = pair.Value;
+                if (state == null || state.Revision <= 0) continue;
+                if (inFaction && !string.Equals(state.Faction, localName, StringComparison.Ordinal)) continue;
+                scratch.Add(state);
+            }
+
+            SortByFaction(scratch);
+            SetDisplayed(scratch);
+        }
+
+        private static void RebuildServerDisplayed()
+        {
+            FactionHQ local;
+            bool inFaction = GameManager.GetLocalHQ(out local) && local != null;
+
+            scratch.Clear();
+            foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
+            {
+                if (hq == null || hq.faction == null) continue;
+                if (inFaction && hq != local) continue;
+                CommanderFocusState state = StateFor(hq);
+                if (state != null) scratch.Add(state);
+            }
+
+            SortByFaction(scratch);
+            SetDisplayed(scratch);
+        }
+
+        private static void SortByFaction(List<CommanderFocusState> list)
+        {
+            list.Sort((left, right) => string.CompareOrdinal(left.Faction ?? string.Empty, right.Faction ?? string.Empty));
+        }
+
+        private static void SetDisplayed(List<CommanderFocusState> next)
+        {
+            if (SameList(displayed, next)) return;
+            displayed.Clear();
+            if (next != null)
+            {
+                for (int i = 0; i < next.Count; i++) displayed.Add(next[i]);
+            }
+
+            DisplayedVersion++;
+            Action handler = DisplayChanged;
+            if (handler != null) handler();
         }
 
         private static void EvaluateAll(float now)
         {
             CommanderTuning tuning = Config.Tuning();
-            FactionHQ localHq = LocalHq();
             try
             {
                 foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
@@ -151,14 +287,8 @@ namespace NoCampaign.Commander
                     if (decision.Changed)
                     {
                         SinceByHq[hq] = now;
-                        Announce(hq, decision, localHq);
+                        Announce(hq, decision);
                     }
-                }
-
-                // The host's own faction can change without a focus change; keep the local display in step.
-                if (localHq != null)
-                {
-                    SetCurrent(StateFor(localHq));
                 }
             }
             catch (Exception exception)
@@ -171,7 +301,7 @@ namespace NoCampaign.Commander
             }
         }
 
-        private static void Announce(FactionHQ hq, FocusDecision decision, FactionHQ localHq)
+        private static void Announce(FactionHQ hq, FocusDecision decision)
         {
             Focus focus = decision.Focus;
             CommanderFocusState state = null;
@@ -198,11 +328,6 @@ namespace NoCampaign.Commander
             {
                 CommanderNet.SendToHq(hq, state);
             }
-
-            if (hq == localHq)
-            {
-                SetCurrent(state);
-            }
         }
 
         private static string Factors(Focus focus)
@@ -218,22 +343,54 @@ namespace NoCampaign.Commander
             return builder.ToString();
         }
 
+        /// <summary>
+        /// One line per focus change, sent to the faction's own players and to spectators; players of another
+        /// faction never see it. Sent per player because the game's broadcast helper cannot address one side.
+        /// </summary>
         private static void AnnounceInChat(FactionHQ hq, Focus focus)
         {
             if (!NetworkManagerNuclearOption.IsLoaded) return;
             NetworkManagerNuclearOption manager = NetworkManagerNuclearOption.i;
             if (manager == null || manager.Server == null || !manager.Server.Active) return;
 
-            string faction = hq.faction.factionExtendedName;
-            if (string.IsNullOrEmpty(faction)) faction = hq.faction.factionName;
-            try
+            ChatManager chat = NetworkSceneSingleton<ChatManager>.i;
+            if (chat == null) return;
+
+            string faction = FactionName(hq);
+            string message = "COMMAND (" + faction + "): priority " + focus.Label + " - " + focus.Reason;
+
+            IReadOnlyList<INetworkPlayer> players = manager.Server.AuthenticatedPlayers;
+            for (int i = 0; i < players.Count; i++)
             {
-                ServerChat.SendToAll("COMMAND (" + faction + "): priority " + focus.Label + " - " + focus.Reason, false);
+                INetworkPlayer networkPlayer = players[i];
+                if (networkPlayer == null || !networkPlayer.IsConnected) continue;
+                if (!ShouldHear(networkPlayer, hq)) continue;
+                try
+                {
+                    chat.RpcTargetServerMessage(networkPlayer, message, false);
+                }
+                catch (Exception exception)
+                {
+                    if (!loggedError)
+                    {
+                        loggedError = true;
+                        Debug.LogWarning("[NoCampaign] Commander chat line failed: " + exception.Message);
+                    }
+                }
             }
-            catch (Exception exception)
+        }
+
+        /// <summary>True for a player in the focus's faction, and for a spectator (no faction) who watches both sides.</summary>
+        public static bool ShouldHear(INetworkPlayer networkPlayer, FactionHQ hq)
+        {
+            Player player;
+            if (!networkPlayer.TryGetPlayer<Player>(out player) || player == null)
             {
-                Debug.LogWarning("[NoCampaign] Commander chat line failed: " + exception.Message);
+                // A spectator (SpectatorPlayer) or a connection without a normal player watches both factions.
+                return true;
             }
+
+            return player.HQ == null || player.HQ == hq;
         }
 
         private static void Heartbeat()
@@ -246,25 +403,6 @@ namespace NoCampaign.Commander
                 if (state == null) continue;
                 CommanderNet.SendToHq(hq, state);
             }
-        }
-
-        /// <summary>The headquarters the local player belongs to, falling back to the first one so a solo host still sees a focus.</summary>
-        public static FactionHQ LocalHq()
-        {
-            FactionHQ local;
-            if (GameManager.GetLocalHQ(out local) && local != null) return local;
-            foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
-            {
-                if (hq == null) continue;
-                if (hq.GetPlayers(false).Count > 0) return hq;
-            }
-
-            foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
-            {
-                if (hq != null) return hq;
-            }
-
-            return null;
         }
 
         private static CommanderInputs Gather(FactionHQ hq, float now, Focus previous, float since)
@@ -401,13 +539,25 @@ namespace NoCampaign.Commander
             return free < 0 ? 0 : free;
         }
 
+        private static bool SameList(List<CommanderFocusState> left, List<CommanderFocusState> right)
+        {
+            int rightCount = right == null ? 0 : right.Count;
+            if (left.Count != rightCount) return false;
+            for (int i = 0; i < left.Count; i++)
+            {
+                if (!SameState(left[i], right[i])) return false;
+            }
+
+            return true;
+        }
+
         private static bool SameState(CommanderFocusState left, CommanderFocusState right)
         {
             if (ReferenceEquals(left, right)) return true;
             if (left == null || right == null) return false;
             return left.Revision == right.Revision && left.Kind == right.Kind && left.X == right.X &&
                    left.Z == right.Z && left.Radius == right.Radius && left.Label == right.Label &&
-                   left.Reason == right.Reason;
+                   left.Reason == right.Reason && left.Faction == right.Faction;
         }
     }
 }

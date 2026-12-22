@@ -7,12 +7,20 @@ using NuclearOption.Networking;
 using UnityEngine;
 
 // The commander's focus state travels as a custom Mirage message on the game's own connection, addressed only
-// to peers that announced themselves (CommanderHandshake). The mechanics are the ones the game's own messages
-// use: a type-name-hash id, a handler on the client's MessageHandler and writer/reader delegates on Writer<T> and
-// Reader<T>. Never sent to a peer that has not registered it: Mirage charges error points for an unknown id and
-// disconnects the player when that bucket runs dry. See docs/DECISIONS.md D-009.
+// to peers that announced themselves (CommanderHandshake). A peer in a faction receives only that faction's
+// focus; a spectator peer receives every faction's, keyed by the faction name in the message. The mechanics are
+// the ones the game's own messages use: a type-name-hash id, a handler on the MessageHandler and writer/reader
+// delegates on Writer<T> and Reader<T>. Never sent to a peer that has not registered it: Mirage charges error
+// points for an unknown id and disconnects the player when that bucket runs dry. See docs/DECISIONS.md D-009.
 namespace NoCampaign.Commander
 {
+    /// <summary>Sent by a modded client to a modded server to say it can receive focus updates.</summary>
+    internal struct CommanderHelloMessage
+    {
+        public byte Protocol;
+    }
+
+    /// <summary>One faction's focus, or a clear for that faction when <see cref="Revision"/> is 0.</summary>
     internal struct CommanderFocusMessage
     {
         public byte Protocol;
@@ -23,6 +31,7 @@ namespace NoCampaign.Commander
         public float Z;
         public float Radius;
         public uint UnitId;
+        public string Faction;
         public string Label;
         public string Reason;
     }
@@ -34,7 +43,7 @@ namespace NoCampaign.Commander
         private static NetworkManagerNuclearOption manager;
         private static bool clientHandlerRegistered;
 
-        /// <summary>Installs the message id, the writer and the reader once. A collision or API change disables sync without touching the game.</summary>
+        /// <summary>Installs the message ids, writers and readers once. A collision or API change disables sync without touching the game.</summary>
         public static bool Register()
         {
             if (serializersReady) return true;
@@ -42,8 +51,17 @@ namespace NoCampaign.Commander
 
             try
             {
+                SetWriter<CommanderHelloMessage>(delegate(NetworkWriter writer, CommanderHelloMessage message)
+                {
+                    writer.WriteByte(message.Protocol);
+                });
+                SetReader<CommanderHelloMessage>(delegate(NetworkReader reader)
+                {
+                    return new CommanderHelloMessage { Protocol = reader.ReadByte() };
+                });
                 SetWriter<CommanderFocusMessage>(Write);
                 SetReader<CommanderFocusMessage>(Read);
+                MessagePacker.RegisterMessage<CommanderHelloMessage>();
                 MessagePacker.RegisterMessage<CommanderFocusMessage>();
                 serializersReady = true;
                 return true;
@@ -90,14 +108,33 @@ namespace NoCampaign.Commander
             }
         }
 
-        /// <summary>Sends the faction's focus (or its clearing when null) to every modded peer on that faction.</summary>
+        /// <summary>Server side: installs the hello handler while a server session is active.</summary>
+        public static bool EnsureServerHelloHandler(MessageHandler handler)
+        {
+            if (!serializersReady || failed || handler == null) return false;
+            try
+            {
+                handler.RegisterHandler<CommanderHelloMessage>(CommanderHandshake.OnHello, false);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                failed = true;
+                Debug.LogWarning("[NoCampaign] Commander handshake receive unavailable: " + exception.Message);
+                return false;
+            }
+        }
+
+        /// <summary>Sends the faction's focus (or its clearing when null) to modded peers in that faction and to spectators.</summary>
         public static void SendToHq(FactionHQ hq, CommanderFocusState state)
         {
             if (!serializersReady || failed) return;
             IList<CommanderHandshake.Peer> peers = CommanderHandshake.Peers;
             if (peers.Count == 0) return;
+            if (CommanderService.Config != null && !CommanderService.Config.SyncFocus.Value) return;
 
-            CommanderFocusMessage message = BuildMessage(state);
+            string faction = CommanderService.FactionName(hq);
+            CommanderFocusMessage message = BuildMessage(state, faction);
             for (int i = peers.Count - 1; i >= 0; i--)
             {
                 CommanderHandshake.Peer peer = peers[i];
@@ -107,32 +144,50 @@ namespace NoCampaign.Commander
                     continue;
                 }
 
-                if (peer.Hq != hq) continue;
                 if (peer.Protocol != CommanderFocusState.CurrentProtocol) continue;
+                FactionHQ peerHq = PeerHq(peer.Player);
+                if (peerHq != null && peerHq != hq) continue;
 
-                try
-                {
-                    peer.Player.Send(message, Channel.Reliable);
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogWarning("[NoCampaign] Commander focus send failed: " + exception.Message);
-                }
+                Send(peer.Player, message);
             }
         }
 
-        /// <summary>Sends the current focus to one newly registered peer.</summary>
+        /// <summary>Sends the current focus (or every faction's, for a spectator) to one newly registered peer.</summary>
         public static void SendCurrentTo(CommanderHandshake.Peer peer)
         {
             if (!serializersReady || failed || peer == null || peer.Player == null || !peer.Player.IsConnected) return;
-            if (CommanderService.Config == null || !CommanderService.Config.SyncFocus.Value) return;
+            if (CommanderService.Config != null && !CommanderService.Config.SyncFocus.Value) return;
             if (peer.Protocol != CommanderFocusState.CurrentProtocol) return;
-            CommanderFocusState state = CommanderService.StateFor(peer.Hq);
-            if (state == null) return;
 
+            FactionHQ peerHq = PeerHq(peer.Player);
+            if (peerHq != null)
+            {
+                Send(peer.Player, BuildMessage(CommanderService.StateFor(peerHq), CommanderService.FactionName(peerHq)));
+                return;
+            }
+
+            // A spectator sees every faction's focus.
+            foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
+            {
+                if (hq == null || hq.faction == null) continue;
+                Send(peer.Player, BuildMessage(CommanderService.StateFor(hq), CommanderService.FactionName(hq)));
+            }
+        }
+
+        /// <summary>The faction of the player behind a connection, or null for a spectator or a player not in a faction.</summary>
+        public static FactionHQ PeerHq(INetworkPlayer networkPlayer)
+        {
+            if (networkPlayer == null) return null;
+            Player player;
+            if (!networkPlayer.TryGetPlayer<Player>(out player) || player == null) return null;
+            return player.HQ;
+        }
+
+        private static void Send(INetworkPlayer target, CommanderFocusMessage message)
+        {
             try
             {
-                peer.Player.Send(BuildMessage(state), Channel.Reliable);
+                target.Send(message, Channel.Reliable);
             }
             catch (Exception exception)
             {
@@ -140,10 +195,11 @@ namespace NoCampaign.Commander
             }
         }
 
-        private static CommanderFocusMessage BuildMessage(CommanderFocusState state)
+        private static CommanderFocusMessage BuildMessage(CommanderFocusState state, string faction)
         {
             var message = new CommanderFocusMessage();
             message.Protocol = CommanderFocusState.CurrentProtocol;
+            message.Faction = faction ?? string.Empty;
             if (state == null)
             {
                 message.Revision = 0;
@@ -175,6 +231,7 @@ namespace NoCampaign.Commander
             writer.WriteSingle(message.Z);
             writer.WriteSingle(message.Radius);
             writer.WriteUInt32(message.UnitId);
+            writer.WriteString(message.Faction ?? string.Empty, CommanderFocusState.MaxFaction);
             writer.WriteString(message.Label ?? string.Empty, CommanderFocusState.MaxLabel);
             writer.WriteString(message.Reason ?? string.Empty, CommanderFocusState.MaxReason);
         }
@@ -190,6 +247,7 @@ namespace NoCampaign.Commander
             message.Z = reader.ReadSingle();
             message.Radius = reader.ReadSingle();
             message.UnitId = reader.ReadUInt32();
+            message.Faction = reader.ReadString(CommanderFocusState.MaxFaction);
             message.Label = reader.ReadString(CommanderFocusState.MaxLabel);
             message.Reason = reader.ReadString(CommanderFocusState.MaxReason);
             return message;
@@ -199,9 +257,12 @@ namespace NoCampaign.Commander
         {
             if (message.Protocol != CommanderFocusState.CurrentProtocol) return;
 
-            if (message.Revision == 0)
+            string faction = CommanderText.Clamp(message.Faction, CommanderFocusState.MaxFaction);
+            if (faction.Length == 0) return;
+
+            if (message.Revision <= 0)
             {
-                CommanderService.ApplyReceived(null);
+                CommanderService.ClearReceived(faction);
                 return;
             }
 
@@ -214,6 +275,7 @@ namespace NoCampaign.Commander
             state.Z = message.Z;
             state.Radius = message.Radius;
             state.UnitId = message.UnitId;
+            state.Faction = faction;
             state.Label = message.Label ?? string.Empty;
             state.Reason = message.Reason ?? string.Empty;
 

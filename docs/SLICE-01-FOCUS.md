@@ -129,8 +129,9 @@ No patch on `DeployAIAircraft` or `SortAirbases` in this slice.
   `ShowOnMap` false; destroy the layer when the map is destroyed or the mission ends.
 - Shows on the full map and the minimap (the same `DynamicMap` object).
 - Read-only by construction: it is not in any drawing store, no input handling, no hit test, no eraser.
-- Focus from the network (client) and focus from the local server use the same class; only `CommanderFocus.Current`
-  differs.
+- Focus from the network (client) and focus from the local server use the same class; only
+  `CommanderService.Displayed` differs. One ring per displayed state: one for a player in a faction, one per
+  faction for a spectator, whose label is then prefixed with the faction name.
 
 3D HUD callout is deliberately left for slice 2.
 
@@ -141,8 +142,11 @@ Everything goes through the game's own connection (decisions [D-009](DECISIONS.m
 [D-011](DECISIONS.md#d-011-focus-coordinates-are-globalposition-never-unity-world-positions)). No Steam side
 channel, no connection-ownership patch, no relay warm-up.
 
-**Chat line** (everyone, vanilla players included): `ServerChat.SendToAll($"COMMAND: priority {Label} — {Reason}",
-runTtsIfEnabled: false)`, once per focus change (never per tick), server only, `AnnounceInChat` on.
+**Chat line** (that faction's players and spectators; never the other faction): one line per focus change
+(never per tick), server only, `AnnounceInChat` on, sent per player with
+`ChatManager.RpcTargetServerMessage(player, "COMMAND (<faction>): priority <Label> - <Reason>", false)` over
+`NetworkServer.AuthenticatedPlayers`. A connection whose `TryGetPlayer<Player>` fails (a spectator) or whose
+`Player.HQ` is null (not yet in a faction) hears every faction.
 
 **Modded-peer handshake** (`Source/Commander/CommanderHandshake.cs`)
 - Server, at plugin load: `ChatCommands.RegisterServerCommand("nocampaign", "Dynamic Campaign focus sync",
@@ -150,19 +154,18 @@ runTtsIfEnabled: false)`, once per focus change (never per tick), server only, `
   `ChatCommandManager.modServerCommandDescriptors`, a `SyncList` the game syncs to every client; that synced list
   is the client's proof the server runs the mod.
 - Client, once per mission, when `ChatCommandManager.i.TryGetServerCommandDescriptor("nocampaign", out _)` is
-  true: `ChatCommandManager.i.ExecuteCommandLocal("nocampaign", ...)` (the command path resolves locally, so a
-  vanilla server never receives anything; it would only print "Unknown command" on that client). Re-sent if the
-  mission or the loaded map changes.
-- Server handler: `request.Sender.GetInternalPlayer().Owner` is the `INetworkPlayer`; store it in the peer set
-  together with the protocol byte the client sent. Return `ChatCommandResult.Ok()` (empty message: nothing is
-  printed in chat). Drop peers that are no longer connected before every send; clear the set on session or
-  mission change.
+  true: send one `CommanderHelloMessage{Protocol}` to the server on the game connection with
+  `manager.Client.Player.Send(hello, Channel.Reliable)` (D-014: the chat command itself is not run, because
+  the game's `CmdExecuteCommand` disconnects a sender without a normal `Player`, which a spectator is).
+- Server handler `OnHello(INetworkPlayer, CommanderHelloMessage)`: store the connection in the peer set with the
+  protocol byte, and send it the current focus (its faction's, or every faction's for a spectator). Drop peers
+  that are no longer connected before every send; clear the set on session stop.
 
 **Focus message** (`Source/Commander/CommanderNet.cs`)
-- `struct CommanderFocusMessage { byte Protocol; byte Kind; int Revision; float X, Y, Z; float Radius; uint UnitId; string Label; string Reason; }`
-  — `X, Y, Z` are the `GlobalPosition` floats; `Label` and `Reason` go on the wire with
-  `NetworkWriter.WriteString(value, maxLength)` (32 and 48) and come back with `NetworkReader.ReadString(maxLength)`.
-  `Protocol = 1`.
+- `struct CommanderFocusMessage { byte Protocol; byte Kind; int Revision; float X, Y, Z; float Radius; uint UnitId; string Faction; string Label; string Reason; }`
+  — `X, Y, Z` are the `GlobalPosition` floats; `Faction`, `Label` and `Reason` go on the wire with
+  `NetworkWriter.WriteString(value, maxLength)` (32, 32 and 48) and come back with `NetworkReader.ReadString(maxLength)`.
+  `Protocol = 2` (revision 0 with a faction is a clear for that faction).
 - Registration mirrors the game's own messages: `MessagePacker.RegisterMessage<CommanderFocusMessage>()` (public;
   throws `ArgumentException` on an id collision, which we catch and treat as "sync off for this session") and
   `MessageHandler.RegisterHandler<CommanderFocusMessage>(OnFocus, allowUnauthenticated: false)` on the client
@@ -171,16 +174,18 @@ runTtsIfEnabled: false)`, once per focus change (never per tick), server only, `
   the sender needs the writer, the receiver the reader.
 - Server sends one message per registered peer with `player.Send(message, Channel.Reliable)` — never
   `SendToAll` — when the focus changes and as a 10 s heartbeat; `SyncFocus` off or no focus sends nothing.
-  The message carries no faction: each peer is sent the focus of its own `Player.HQ`.
+  A peer in a faction is sent only that faction's message; a spectator peer (faction read from the connection
+  at send time) is sent every faction's, each tagged with its `Faction`.
 - Client receives only from the server's connection (Mirage authenticates it), validates (protocol equal,
-  finite coordinates, radius 100..200000 m, strings within bounds), stores the state as the displayed focus and
-  hands it to `FocusOverlay`. The state is cleared on leaving the mission, on a mission change, and when the
+  finite coordinates, radius 100..200000 m, strings within bounds), stores the state per faction name and
+  rebuilds the displayed list for `FocusOverlay`: only the local faction's state when in a faction, every
+  received state for a spectator. The states are cleared on leaving the mission, on a mission change, and when the
   connection drops.
 - Bounds: at most one message per focus change plus one per 10 s per peer; payload under 200 bytes; 33 peers.
 
 **Wire DTO** (`Source/Commander/CommanderFocusState.cs`) — the versioned, validated shape shared by server,
-client and tests: `Protocol`, `Kind`, `Revision`, `GlobalPosition` (x, y, z), `Radius`, `UnitId`, `Label`,
-`Reason`.
+client and tests: `Protocol` (2), `Kind`, `Revision` (0 = the faction has no focus), `GlobalPosition` (x, y, z),
+`Radius`, `UnitId`, `Faction` (≤32), `Label`, `Reason`.
 
 ## 6. Tests and tooling
 

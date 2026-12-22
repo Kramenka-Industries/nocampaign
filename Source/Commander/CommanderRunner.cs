@@ -14,15 +14,15 @@ namespace NoCampaign.Commander
 
         private void Awake()
         {
-            CommanderService.CurrentChanged += OnCurrentChanged;
+            CommanderService.DisplayChanged += OnDisplayChanged;
         }
 
         private void OnDestroy()
         {
-            CommanderService.CurrentChanged -= OnCurrentChanged;
+            CommanderService.DisplayChanged -= OnDisplayChanged;
         }
 
-        private void OnCurrentChanged()
+        private void OnDisplayChanged()
         {
             _overlay.Refresh();
         }
@@ -77,9 +77,12 @@ namespace NoCampaign.Commander
                 if (!ReferenceEquals(current, _clientMission))
                 {
                     _clientMission = current;
-                    CommanderService.SetCurrent(null);
+                    CommanderService.Reset();
                 }
             }
+
+            // Follows the local player joining or leaving a faction: spectators show every faction, a member one.
+            CommanderService.TickDisplay(manager.IsServer);
 
             CommanderHandshake.Tick();
             CommanderNet.Tick();

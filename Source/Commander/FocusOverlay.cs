@@ -1,13 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Draws the commander's focus as a read-only ring and label on the map and minimap: a small nested canvas
+// Draws the commander's focus as read-only rings and labels on the map and minimap: a small nested canvas
 // under the game's DynamicMap.iconLayer, so it inherits the map's pan, zoom and minimap rotation and sits
 // under unit icons. Not part of any drawing store: no eraser, no undo, no channel, no input.
-// Positions come from the global x and z of the focus, never a Unity world position (floating origin).
+// One ring per displayed state: one for a player in a faction, one per faction for a spectator (the label
+// then names the faction). Positions come from the global x and z of the focus, never a Unity world position.
 namespace NoCampaign.Commander
 {
     internal sealed class FocusOverlay
@@ -20,17 +22,24 @@ namespace NoCampaign.Commander
         private static readonly Color Amber = new Color(1f, 0.549f, 0.102f, 0.95f);
         private static readonly Color PlateColor = new Color(0f, 0f, 0f, 0.6f);
 
+        /// <summary>One ring and its label; reused across refreshes and matched to a displayed state by position in the list.</summary>
+        private sealed class Entry
+        {
+            public FocusRingGraphic Ring;
+            public RectTransform LabelRoot;
+            public Image Plate;
+            public TextMeshProUGUI Text;
+            public string Label = string.Empty;
+            public string Reason = string.Empty;
+            public string Faction = string.Empty;
+            public int Revision = -1;
+            public bool Shown;
+        }
+
+        private readonly List<Entry> _entries = new List<Entry>();
         private DynamicMap _map;
         private RectTransform _layer;
-        private FocusRingGraphic _ring;
-        private RectTransform _labelRoot;
-        private Image _plate;
-        private TextMeshProUGUI _text;
         private Action _onMapChanged;
-        private string _textLabel = string.Empty;
-        private string _textReason = string.Empty;
-        private int _appliedRevision = -1;
-        private bool _shown;
 
         /// <summary>Called every frame: follows the game's map object and rebuilds the layer if it was replaced.</summary>
         public void Update()
@@ -62,7 +71,7 @@ namespace NoCampaign.Commander
             }
         }
 
-        /// <summary>Places the ring and label from the current focus state. Called on map refreshes and when the focus changes.</summary>
+        /// <summary>Places the rings and labels from the displayed focus states. Called on map refreshes and when the display changes.</summary>
         public void Refresh()
         {
             try
@@ -81,84 +90,147 @@ namespace NoCampaign.Commander
         {
             if (_layer == null || _map == null || _map.mapImage == null) return;
 
-            CommanderFocusState state = CommanderService.Current;
-            bool show = state != null && CommanderService.Config != null && CommanderService.Config.ShowOnMap.Value;
+            IReadOnlyList<CommanderFocusState> states = CommanderService.Displayed;
+            bool show = CommanderService.Config != null && CommanderService.Config.ShowOnMap.Value &&
+                        states != null && states.Count > 0;
             if (!show)
             {
-                if (_shown)
-                {
-                    _ring.enabled = false;
-                    _labelRoot.gameObject.SetActive(false);
-                    _shown = false;
-                }
-
+                HideAll();
                 return;
-            }
-
-            if (!_shown)
-            {
-                _ring.enabled = true;
-                _labelRoot.gameObject.SetActive(true);
-                _shown = true;
             }
 
             float factor = _map.mapDisplayFactor;
             float scale = _map.mapImage.transform.localScale.x;
             float inverse = scale > 1e-5f ? 1f / scale : 1f;
 
-            Vector2 position = new Vector2(state.X, state.Z) * factor;
-            float radius = state.Radius * factor;
-            var ringPosition = new Vector3(position.x, position.y, 0f);
-            if (_ring.rectTransform.localPosition != ringPosition)
+            while (_entries.Count < states.Count)
             {
-                _ring.rectTransform.localPosition = ringPosition;
+                _entries.Add(CreateEntry());
             }
 
-            _ring.Set(radius, RingWidth * inverse, Amber);
-
-            var labelPosition = new Vector3(position.x, position.y + radius + LabelGap * inverse, 0f);
-            if (_labelRoot.localPosition != labelPosition)
+            while (_entries.Count > states.Count)
             {
-                _labelRoot.localPosition = labelPosition;
+                Entry extra = _entries[_entries.Count - 1];
+                _entries.RemoveAt(_entries.Count - 1);
+                if (extra.Ring != null) UnityEngine.Object.Destroy(extra.Ring.gameObject);
+                if (extra.LabelRoot != null) UnityEngine.Object.Destroy(extra.LabelRoot.gameObject);
             }
 
-            var labelScale = new Vector3(inverse, inverse, 1f);
-            if (_labelRoot.localScale != labelScale)
+            for (int i = 0; i < states.Count; i++)
             {
-                _labelRoot.localScale = labelScale;
-            }
+                CommanderFocusState state = states[i];
+                Entry entry = _entries[i];
 
-            if (state.Label != _textLabel || state.Reason != _textReason || state.Revision != _appliedRevision)
-            {
-                _textLabel = state.Label;
-                _textReason = state.Reason;
-                _appliedRevision = state.Revision;
-                ApplyText();
+                if (!entry.Shown)
+                {
+                    entry.Ring.enabled = true;
+                    entry.LabelRoot.gameObject.SetActive(true);
+                    entry.Shown = true;
+                }
+
+                Vector2 position = new Vector2(state.X, state.Z) * factor;
+                float radius = state.Radius * factor;
+                var ringPosition = new Vector3(position.x, position.y, 0f);
+                if (entry.Ring.rectTransform.localPosition != ringPosition)
+                {
+                    entry.Ring.rectTransform.localPosition = ringPosition;
+                }
+
+                entry.Ring.Set(radius, RingWidth * inverse, Amber);
+
+                var labelPosition = new Vector3(position.x, position.y + radius + LabelGap * inverse, 0f);
+                if (entry.LabelRoot.localPosition != labelPosition)
+                {
+                    entry.LabelRoot.localPosition = labelPosition;
+                }
+
+                var labelScale = new Vector3(inverse, inverse, 1f);
+                if (entry.LabelRoot.localScale != labelScale)
+                {
+                    entry.LabelRoot.localScale = labelScale;
+                }
+
+                // A spectator's label names the faction; a member's own focus needs no name.
+                bool withFaction = !CommanderService.IsLocalFaction(state.Faction);
+                if (state.Label != entry.Label || state.Reason != entry.Reason || state.Revision != entry.Revision ||
+                    state.Faction != entry.Faction || entry.Text == null)
+                {
+                    entry.Label = state.Label;
+                    entry.Reason = state.Reason;
+                    entry.Revision = state.Revision;
+                    entry.Faction = state.Faction;
+                    ApplyText(entry, withFaction);
+                }
             }
         }
 
-        private void ApplyText()
+        private void HideAll()
         {
-            if (_text == null) return;
-            string label = _textLabel ?? string.Empty;
-            string reason = _textReason ?? string.Empty;
-            _text.text = string.IsNullOrEmpty(reason) ? label : label + "\n" + reason;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                Entry entry = _entries[i];
+                if (!entry.Shown) continue;
+                entry.Ring.enabled = false;
+                entry.LabelRoot.gameObject.SetActive(false);
+                entry.Shown = false;
+            }
+        }
+
+        private void ApplyText(Entry entry, bool withFaction)
+        {
+            TextMeshProUGUI text = entry.Text;
+            if (text == null) return;
+
+            string label = entry.Label ?? string.Empty;
+            if (withFaction && !string.IsNullOrEmpty(entry.Faction))
+            {
+                label = entry.Faction + " · " + label;
+            }
+
+            string reason = entry.Reason ?? string.Empty;
+            text.text = string.IsNullOrEmpty(reason) ? label : label + "\n" + reason;
 
             try
             {
-                Vector2 size = _text.GetPreferredValues(_text.text);
+                Vector2 size = text.GetPreferredValues(text.text);
                 float width = Mathf.Ceil(size.x) + 6f;
                 float height = Mathf.Ceil(size.y) + 4f;
-                _text.rectTransform.sizeDelta = new Vector2(width, height);
-                if (_plate != null)
+                text.rectTransform.sizeDelta = new Vector2(width, height);
+                if (entry.Plate != null)
                 {
-                    _plate.rectTransform.sizeDelta = new Vector2(width + 14f, height + 8f);
+                    entry.Plate.rectTransform.sizeDelta = new Vector2(width + 14f, height + 8f);
                 }
             }
             catch (Exception)
             {
                 // No usable font asset: the text still draws with TextMeshPro's default at its rect size.
             }
+        }
+
+        private Entry CreateEntry()
+        {
+            var entry = new Entry();
+
+            entry.Ring = NewRect("Ring", _layer).gameObject.AddComponent<FocusRingGraphic>();
+            entry.Ring.raycastTarget = false;
+
+            entry.LabelRoot = NewRect("Label", _layer);
+
+            entry.Plate = NewRect("Plate", entry.LabelRoot).gameObject.AddComponent<Image>();
+            entry.Plate.raycastTarget = false;
+            entry.Plate.color = PlateColor;
+
+            RectTransform textRect = NewRect("Text", entry.LabelRoot);
+            entry.Text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
+            entry.Text.raycastTarget = false;
+            entry.Text.richText = false;
+            entry.Text.alignment = TextAlignmentOptions.Center;
+            entry.Text.fontSize = LabelSize;
+            entry.Text.color = Amber;
+            entry.Text.text = string.Empty;
+            ApplyHudStyle(entry.Text);
+
+            return entry;
         }
 
         private void Attach(DynamicMap map)
@@ -168,32 +240,6 @@ namespace NoCampaign.Commander
             _layer = NewRect(LayerName, map.iconLayer.transform);
             _layer.SetAsFirstSibling();
             _layer.gameObject.AddComponent<Canvas>(); // keeps the game's icons moving every frame from re-batching our graphics
-
-            _ring = NewRect("Ring", _layer).gameObject.AddComponent<FocusRingGraphic>();
-            _ring.raycastTarget = false;
-            _ring.enabled = false;
-
-            _labelRoot = NewRect("Label", _layer);
-            _labelRoot.gameObject.SetActive(false);
-
-            _plate = NewRect("Plate", _labelRoot).gameObject.AddComponent<Image>();
-            _plate.raycastTarget = false;
-            _plate.color = PlateColor;
-
-            RectTransform textRect = NewRect("Text", _labelRoot);
-            _text = textRect.gameObject.AddComponent<TextMeshProUGUI>();
-            _text.raycastTarget = false;
-            _text.richText = false;
-            _text.alignment = TextAlignmentOptions.Center;
-            _text.fontSize = LabelSize;
-            _text.color = Amber;
-            _text.text = string.Empty;
-            ApplyHudStyle(_text);
-
-            _textLabel = string.Empty;
-            _textReason = string.Empty;
-            _appliedRevision = -1;
-            _shown = false;
 
             _onMapChanged = Refresh;
             map.onMapChanged += _onMapChanged;
@@ -220,11 +266,7 @@ namespace NoCampaign.Commander
             }
 
             _layer = null;
-            _ring = null;
-            _labelRoot = null;
-            _plate = null;
-            _text = null;
-            _shown = false;
+            _entries.Clear();
         }
 
         private static RectTransform NewRect(string name, Transform parent)
