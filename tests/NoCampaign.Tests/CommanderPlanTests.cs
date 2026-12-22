@@ -14,6 +14,9 @@ namespace NoCampaign.Tests
             ThePlanPinsTheFocusForTwentyMinutes();
             AfterTwentyMinutesThePlanIsReviewed();
             ACompletedTargetReplacesThePlanAtOnce();
+            ANeutralisedLauncherSiteReplansAtOnce();
+            ASuccessfulBaseCaptureReplansAtOnce();
+            NoTargetsLeftClearsThePlan();
             ObjectivesBeatDefendCandidatesInThePlan();
             AThreatDoesNotChangeTheFocusWhileThePlanLives();
             TheScreenFallsBackToTheAnchorBase();
@@ -101,6 +104,65 @@ namespace NoCampaign.Tests
             FocusDecision two = CommanderFocusModel.Evaluate(next, tuning);
             Program.Equal("objective:other", two.Focus.Id, "a finished target is replaced at once");
             Program.Equal("objective:other", two.Plan.TargetId, "the plan moves to the new target");
+            Program.Near(Now + 30f, two.Plan.StartedAt, 0.001f, "the new plan starts when the old target was reached");
+        }
+
+        private static void ANeutralisedLauncherSiteReplansAtOnce()
+        {
+            // The plan target is the destroy-units objective on the TBM launcher site. Twelve minutes in the
+            // objective completes: the focus and the plan move on at once, without waiting for the 20 minutes.
+            var tuning = new CommanderTuning();
+            CommanderInputs first = Base();
+            first.Objectives.Add(Objective("tbm-site", 0f, CommanderObjectiveTypes.DestroyUnits));
+            FocusDecision one = CommanderFocusModel.Evaluate(first, tuning);
+
+            CommanderInputs next = Base();
+            next.Objectives.Add(Objective("next-target", 0f, CommanderObjectiveTypes.CaptureAirbase));
+            next.Now = Now + 720f;
+            next.Previous = one.Focus;
+            FocusDecision two = CommanderFocusModel.Evaluate(next, tuning);
+
+            Program.Equal("objective:next-target", two.Focus.Id, "the focus moves to the next objective");
+            Program.Equal("objective:next-target", two.Plan.TargetId, "the plan moves to the next objective");
+            Program.Check(two.Changed, "reaching the target is a focus change");
+            Program.Near(Now + 720f, two.Plan.StartedAt, 0.001f, "the new plan starts at once");
+        }
+
+        private static void ASuccessfulBaseCaptureReplansAtOnce()
+        {
+            var tuning = new CommanderTuning();
+            CommanderInputs first = Base();
+            ObjectiveInput capture = Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase);
+            capture.CaptureTargetOwner = AirbaseOwnership.Enemy;
+            first.Objectives.Add(capture);
+            FocusDecision one = CommanderFocusModel.Evaluate(first, tuning);
+
+            // Five minutes in the base is ours: the capture objective is gone from the live list.
+            CommanderInputs next = Base();
+            next.Objectives.Add(Objective("alpha", 0f, CommanderObjectiveTypes.DestroyUnits));
+            next.Now = Now + 300f;
+            next.Previous = one.Focus;
+            FocusDecision two = CommanderFocusModel.Evaluate(next, tuning);
+
+            Program.Equal("objective:alpha", two.Focus.Id, "a captured base moves the focus at once");
+            Program.Equal("objective:alpha", two.Plan.TargetId, "a captured base moves the plan at once");
+            Program.Near(Now + 300f, two.Plan.StartedAt, 0.001f, "the new plan starts at once");
+        }
+
+        private static void NoTargetsLeftClearsThePlan()
+        {
+            var tuning = new CommanderTuning();
+            CommanderInputs first = Base();
+            first.Objectives.Add(Objective("done", 0f));
+            FocusDecision one = CommanderFocusModel.Evaluate(first, tuning);
+
+            CommanderInputs next = Base();
+            next.Now = Now + 30f;
+            next.Previous = one.Focus;
+            FocusDecision two = CommanderFocusModel.Evaluate(next, tuning);
+            Program.Check(two.Focus == null, "with nothing left there is no focus");
+            Program.Check(two.Plan == null, "with nothing left there is no plan");
+            Program.Check(two.Changed, "losing the target is a change");
         }
 
         private static void ObjectivesBeatDefendCandidatesInThePlan()

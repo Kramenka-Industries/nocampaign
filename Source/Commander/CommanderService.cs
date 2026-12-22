@@ -41,6 +41,8 @@ namespace NoCampaign.Commander
         private static readonly List<CommanderFocusState> scratch = new List<CommanderFocusState>();
 
         private static Mission lastMission;
+        private static MissionManager objectiveHookManager;
+        private static readonly object ObjectiveEventOwner = new object();
         private static int revision;
         private static float nextEvaluate;
         private static float nextHeartbeat;
@@ -105,6 +107,7 @@ namespace NoCampaign.Commander
             SinceByHq.Clear();
             ReceivedByFaction.Clear();
             lastMission = null;
+            objectiveHookManager = null;
             nextEvaluate = 0f;
             nextHeartbeat = 0f;
             nextPrepChat = 0f;
@@ -159,6 +162,10 @@ namespace NoCampaign.Commander
                 nextEvaluate = now;
             }
 
+            // An objective finishing means the plan's target may just have been reached: re-evaluate on the same
+            // frame instead of waiting for the 5 s tick, so the commander replans at once.
+            EnsureObjectiveHook();
+
             if (now >= nextEvaluate)
             {
                 nextEvaluate = now + EvaluateSeconds;
@@ -171,6 +178,36 @@ namespace NoCampaign.Commander
                 nextHeartbeat = now + HeartbeatSeconds;
                 Heartbeat();
             }
+        }
+
+        /// <summary>
+        /// Hooks the mission's objective-complete event once per mission manager. Safe to call every frame: one
+        /// reference compare unless the manager was replaced (a new mission), then the listener is re-added.
+        /// </summary>
+        private static void EnsureObjectiveHook()
+        {
+            MissionManager manager = NetworkSceneSingleton<MissionManager>.i;
+            if (manager == null || ReferenceEquals(objectiveHookManager, manager)) return;
+            objectiveHookManager = manager;
+            try
+            {
+                MissionManager.onObjectiveComplete.RemoveListener(ObjectiveEventOwner);
+                MissionManager.onObjectiveComplete.AddListener(ObjectiveEventOwner, OnObjectiveCompleted);
+            }
+            catch (Exception exception)
+            {
+                if (!loggedError)
+                {
+                    loggedError = true;
+                    Debug.LogWarning("[NoCampaign] Commander objective hook unavailable: " + exception.Message);
+                }
+            }
+        }
+
+        private static void OnObjectiveCompleted(Objective objective)
+        {
+            // Replan at once: the next ServerTick evaluates on this or the next frame.
+            nextEvaluate = 0f;
         }
 
         /// <summary>

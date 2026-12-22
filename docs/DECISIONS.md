@@ -510,3 +510,25 @@ CAS) and preparations, and the DCA screen falls back to the anchor base when not
 **Consequences.** The main goal is stable for the whole plan window; a base under attack no longer takes the
 focus over — it gets a DCA/CAS subtask instead. A mission with no objectives plans on the top defend
 candidate. `TiesPreferTheIncumbent` now holds through the plan, not the old hold timer.
+
+---
+
+## D-022 A reached target ends the plan at once, on the objective-complete event
+
+**Date:** 2026-12-22
+
+**Context.** D-021 holds the grand plan for `PlanSeconds` (20 minutes) while its target is a live candidate.
+A target can be reached well inside that window: a base captured five minutes in, or a TBM launcher site's
+destroy objective completed after twelve. Waiting the rest of the twenty minutes would leave the focus on a
+target that no longer exists.
+
+**Decision.** The 20 minutes are a maximum, not a minimum. `CommanderPlanModel.Choose` already replaces a plan
+whose target is no longer among the ranked candidates; the service now also hooks
+`MissionManager.onObjectiveComplete` (a `SafeEvent<Objective>`, re-registered whenever the mission manager is
+replaced; `Reset` clears the reference) and sets the evaluation due time to now, so the replan happens on the
+same or next frame instead of at the next 5 s tick. When the target disappears with nothing else to plan, the
+plan and focus go null.
+
+**Consequences.** Reaching the target early replans immediately and announces the new plan; a target that
+merely stops being a candidate for another reason (a threat that lifted) replans within the normal 5 s tick.
+The objective hook is server-side only, like the evaluation.
