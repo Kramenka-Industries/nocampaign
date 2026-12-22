@@ -153,6 +153,18 @@ namespace NoCampaign.Commander
             get { return StrategicThreshold > 0f && Score >= StrategicThreshold; }
         }
 
+        /// <summary>
+        /// Seconds since the strategic threshold was crossed; float.MaxValue while it has not been reached (or the
+        /// crossing time is unknown). The TBM launchers fire when it is crossed, so after a while they are spent.
+        /// </summary>
+        public float SecondsSinceStrategic = float.MaxValue;
+
+        /// <summary>True once the strategic threshold has been crossed at least <paramref name="afterSeconds"/> ago.</summary>
+        public bool StrategicReachedLongerThan(float afterSeconds)
+        {
+            return StrategicReached && SecondsSinceStrategic >= afterSeconds;
+        }
+
         /// <summary>0 at the start, 1 once the strategic threshold is reached; clamped.</summary>
         public float ProgressToStrategic
         {

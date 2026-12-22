@@ -67,6 +67,15 @@ namespace NoCampaign.Commander
         /// <summary>How much the approach of the strategic threshold boosts preparation task scores (0 to 1).</summary>
         public float EscalationBoost = 0.5f;
 
+        /// <summary>
+        /// How long after the strategic threshold a TBM launcher is taken to have spent its missiles, in seconds
+        /// (5 minutes). It stays a target, just a less important one.
+        /// </summary>
+        public float TbmSpentAfterSeconds = 300f;
+
+        /// <summary>Score of a spent TBM launcher preparation (down from the armed 0.95).</summary>
+        public float TbmSpentScore = 0.6f;
+
         /// <summary>Intel trust for a contact age in seconds; float.MaxValue (nothing known) gives the floor.</summary>
         public float IntelFactor(float ageSeconds)
         {

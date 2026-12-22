@@ -47,8 +47,9 @@ commander that picks a priority focus for each faction and tells the players wha
   strategic thresholds. Before the strategic threshold it keeps five preparations up (cyan rings and
   codes): `AD` cover a key location with our own air defence, `DEAD` kill enemy air defence in the
   way, `SCOUT` scout an unscouted target square, `ABL` kill enemy airborne-laser aircraft
-  (Mercator, Medusa), and `TBM` kill enemy tactical ballistic missile launchers. Once the strategic
-  threshold is reached, the preparations clear and nuclear release is announced; see
+  (Mercator, Medusa), and `TBM` kill enemy tactical ballistic missile launchers. At the strategic
+  threshold nuclear release is announced and the preparations carry on; five minutes later a `TBM`
+  launcher counts as spent (score 0.6, still a target but outranked). See
   [docs/ESCALATION.md](docs/ESCALATION.md). Each is a smaller ring
   and a short code label on the map, named in a second chat line, and logged. See
   [docs/SUBTASKS.md](docs/SUBTASKS.md).

@@ -26,12 +26,13 @@ in the chat prep line and in the log:
 | `DEAD` | Destroy enemy air defence | A fresh (≤30 min) enemy surface air-defence contact within 4× the task search radius of the focus | The contact | 1.2–5 km |
 | `SCOUT` | Scout a target square | An active objective whose grid square has no intel fresher than 30 min | The objective | 1.5 km |
 | `ABL` | Airborne laser | A fresh enemy aircraft carrying an energy (laser) weapon: a `C-75 Mercator` with the laser fit, or an `EW-25 Medusa` | The aircraft | 1.2–5 km |
-| `TBM` | Tactical ballistic missile launchers | A fresh enemy ground vehicle carrying a TBM launcher (`HLT TBM Launcher`, `Truck2-TBM`, or any vehicle with a Piledriver/TBM weapon) | The launcher | 1.2–5 km |
+| `TBM` | Tactical ballistic missile launchers | A fresh enemy ground vehicle carrying a TBM launcher (`HLT TBM Launcher`, `Truck2-TBM`, or any vehicle with a Piledriver/TBM weapon). Score 0.95 while armed; **0.6 once spent** (see below) | The launcher | 1.2–5 km |
 
 - **Order and boost:** each preparation has a base weight (`TBM` 0.95, `ABL` 0.9, `DEAD` 0.85, `AD` 0.8,
   `SCOUT` 0.7, plus a small bonus for the target's strategic priority) that is scaled by
   `1 + EscalationBoost × ProgressToStrategic` (0.5 at 100 %): the closer the strategic threshold, the
-  higher the preparation priority. Sorted by score, ties by id.
+  higher the preparation priority. The boost stops at the strategic threshold (no boost once it is
+  reached). Sorted by score, ties by id.
 - **Intel rules:** `DEAD`, `ABL` and `TBM` only task contacts fresher than 30 minutes; stale contacts are
   left out, as in the subtask layer.
 - **Stability:** ids (`ad:<base>`, `dead:<unit>`, `scout:<objective>`, `abl:<unit>`, `tbm:<unit>`) stay
@@ -39,10 +40,20 @@ in the chat prep line and in the log:
 
 ## At the strategic threshold
 
-Once `Score >= StrategicThreshold` the preparation list is **cleared** (nuclear release has happened and
-the game's own TBM launchers, nuclear loadouts and escalation rules take over). The commander announces
-one chat line `COMMAND (<faction>): strategic escalation - nuclear release` and the focus with its three
-subtasks carries on as before.
+Once `Score >= StrategicThreshold` the game clears strategic nuclear weapons and the enemy's TBM launchers
+open fire automatically. The commander announces one chat line
+`COMMAND (<faction>): strategic escalation - nuclear release`. **The preparations continue** (the screen
+and air-defence coverage matter as much as ever once the big warheads fly), with these changes:
+
+- **Spent TBM launchers.** The launchers fire at the threshold and are then out of missiles. Five minutes
+  (`TbmSpentAfterSeconds = 300`) after the strategic threshold is crossed, a TBM launcher preparation
+  drops from its armed score of 0.95 to **0.6** (`TbmSpentScore`), with the reason `TBM spent`. It stays a
+  target, just a less important one, so other preparations and subtasks outrank it.
+- The escalation boost is removed (see above), so every preparation falls back to its base weight.
+
+The crossing time is remembered by the glue (`CommanderService.ReadEscalation` keeps `strategicSince` from
+the first evaluation that sees `StrategicReached`, and fills `EscalationInput.SecondsSinceStrategic`); it is
+reset when the mission ends or changes.
 
 ## Announcement and sync
 

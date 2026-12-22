@@ -1,10 +1,10 @@
 using System.Collections.Generic;
 
-// What a high command looks after before nuclear release. While the faction score is below the strategic
-// escalation threshold the commander keeps up to five preparations: cover the key locations with our own
-// surface air defence, destroy enemy air defence so our missiles can reach the target, scout the target
-// squares, kill enemy airborne-laser aircraft, and find and kill enemy TBM launchers. Once the strategic
-// threshold is reached the big warheads fly and the preparation list empties. Pure arithmetic over the same
+// What a high command looks after around nuclear release. The commander keeps up to five preparations: cover
+// the key locations with our own surface air defence, destroy enemy air defence so our missiles can reach the
+// target, scout the target squares, kill enemy airborne-laser aircraft, and find and kill enemy TBM launchers.
+// They keep running past the strategic threshold; five minutes after it a TBM launcher is taken to have spent
+// its missiles, so its score drops to TbmSpentScore instead of disappearing. Pure arithmetic over the same
 // inputs the focus model scores. See docs/ESCALATION.md.
 namespace NoCampaign.Commander
 {
@@ -15,7 +15,7 @@ namespace NoCampaign.Commander
         public const int MaxLabel = 24;
         public const int MaxReason = 40;
 
-        /// <summary>Fills <c>focus.Preparation</c> and <c>focus.Escalation</c>. Empty at or past the strategic threshold.</summary>
+        /// <summary>Fills <c>focus.Preparation</c> and <c>focus.Escalation</c>.</summary>
         public static void Build(Focus focus, CommanderInputs inputs, CommanderTuning tuning)
         {
             if (focus == null) return;
@@ -25,13 +25,10 @@ namespace NoCampaign.Commander
 
             EscalationInput escalation = inputs.Escalation;
             focus.Escalation = escalation;
-            if (escalation != null && escalation.StrategicReached)
-            {
-                // Nuclear release: the preparations are over.
-                return;
-            }
 
-            float boost = escalation == null ? 1f : 1f + tuning.EscalationBoost * escalation.ProgressToStrategic;
+            // The escalation boost stops at the strategic threshold: the approach is over, the war is here.
+            bool strategic = escalation != null && escalation.StrategicReached;
+            float boost = strategic || escalation == null ? 1f : 1f + tuning.EscalationBoost * escalation.ProgressToStrategic;
 
             var tasks = new List<PrepTask>();
             AddAirDefence(tasks, inputs, tuning, boost);
@@ -183,10 +180,13 @@ namespace NoCampaign.Commander
             if (best == null) return;
 
             string label = string.IsNullOrEmpty(best.Name) ? "TBM launcher" : best.Name;
-            PrepTask task = New(PrepKind.Tbm, "TBM", label, "kill the TBM launchers",
+            // Once the strategic threshold is well past, the launchers have fired their missiles and are no
+            // longer worth much: they stay a target, at the spent score.
+            bool spent = inputs.Escalation != null && inputs.Escalation.StrategicReachedLongerThan(tuning.TbmSpentAfterSeconds);
+            PrepTask task = New(PrepKind.Tbm, "TBM", label, spent ? "TBM spent" : "kill the TBM launchers",
                 best.Position, Clamp(tuning.MinSubtaskRadius, tuning.MinSubtaskRadius, tuning.MaxSubtaskRadius), best.UnitId);
             task.Id = "tbm:" + best.UnitId;
-            task.Score = (0.95f + best.StrategicPriority * 0.02f) * boost;
+            task.Score = spent ? tuning.TbmSpentScore : (0.95f + best.StrategicPriority * 0.02f) * boost;
             tasks.Add(task);
         }
 

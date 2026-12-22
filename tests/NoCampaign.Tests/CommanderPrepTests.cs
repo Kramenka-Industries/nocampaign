@@ -10,7 +10,9 @@ namespace NoCampaign.Tests
         internal static void Run()
         {
             NoEscalationStillPrepares();
-            StrategicReachedClearsThePreparations();
+            PreparationsContinuePastStrategic();
+            AArmedTbmLauncherIsHighlyScored();
+            AFiredTbmLauncherDropsToASpentScore();
             TacticalPhaseKeepsPreparing();
             ADefencelessKeyLocationGetsAnAdTask();
             ACoveredKeyLocationNeedsNoAdTask();
@@ -29,12 +31,47 @@ namespace NoCampaign.Tests
             Program.Check(focus.Preparation.Count > 0, "preparations exist with no escalation data");
         }
 
-        private static void StrategicReachedClearsThePreparations()
+        private static void PreparationsContinuePastStrategic()
         {
             EscalationInput escalation = new EscalationInput { Score = 100f, TacticalThreshold = 40f, StrategicThreshold = 100f };
             Focus focus = Build(Base(), escalation);
-            Program.Check(focus.Preparation.Count == 0, "no preparations once strategic escalation is reached");
+            Program.Check(focus.Preparation.Count > 0, "preparations continue past the strategic threshold");
             Program.Check(focus.Escalation != null && focus.Escalation.StrategicReached, "escalation state kept on the focus");
+        }
+
+        private static void AArmedTbmLauncherIsHighlyScored()
+        {
+            CommanderInputs inputs = WithTbm();
+            // Strategic reached ten seconds ago: the launchers have not fired or are just firing.
+            EscalationInput escalation = new EscalationInput { Score = 100f, StrategicThreshold = 100f, SecondsSinceStrategic = 10f };
+            Focus focus = Build(inputs, escalation);
+            PrepTask tbm = Find(focus, PrepKind.Tbm);
+            Program.Check(tbm != null, "the TBM launcher is tasked while armed");
+            Program.Equal("kill the TBM launchers", tbm.Reason, "armed reason");
+            Program.Check(tbm.Score > 0.6f + 0.0001f, "an armed TBM launcher scores above the spent value");
+        }
+
+        private static void AFiredTbmLauncherDropsToASpentScore()
+        {
+            CommanderInputs inputs = WithTbm();
+            // Strategic reached six minutes ago: by now they have spent their missiles.
+            EscalationInput escalation = new EscalationInput { Score = 100f, StrategicThreshold = 100f, SecondsSinceStrategic = 360f };
+            Focus focus = Build(inputs, escalation);
+            PrepTask tbm = Find(focus, PrepKind.Tbm);
+            Program.Check(tbm != null, "a spent TBM launcher is still a target");
+            Program.Near(0.6f, tbm.Score, 0.0001f, "a spent TBM launcher drops to 0.6");
+            Program.Equal("TBM spent", tbm.Reason, "spent reason");
+        }
+
+        private static CommanderInputs WithTbm()
+        {
+            CommanderInputs inputs = Base();
+            inputs.Enemies.Add(new EnemyContactInput
+            {
+                UnitId = 301, Position = new MapPos(9000f, 0f), StrategicPriority = 1f,
+                Class = EnemyClass.TbmLauncher, Name = "HLT TBM Launcher", AgeSeconds = 20f,
+            });
+            return inputs;
         }
 
         private static void TacticalPhaseKeepsPreparing()

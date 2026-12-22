@@ -463,3 +463,25 @@ always the same three focus tasks.
 subtasks; after it, they disappear and the release is announced once. Everything is still stated intent:
 the AI does not yet act on `AD`, `ABL` or `TBM` tasks (slice 2 tasking), and the escalation thresholds are
 read per mission, so a mission with no thresholds set simply never reaches the strategic phase.
+
+---
+
+## D-020 Preparations continue past the strategic threshold; a spent TBM launcher drops to 0.6
+
+**Date:** 2026-12-22
+
+**Context.** D-019 cleared the whole preparation list the moment the strategic threshold was reached. In
+practice the enemy TBM launchers fire at that threshold and are then out of missiles, while the air-defence
+screen and the other preparations still matter; and the escalation boost (`1 + 0.5 × progress`) should no
+longer inflate anything once the threshold is behind us.
+
+**Decision.** The preparation list is no longer cleared at the strategic threshold. The escalation boost
+applies only before it (`StrategicReached` forces boost 1). The glue remembers when the threshold was
+crossed (`CommanderService.strategicSince`, reset on mission change/end) and fills
+`EscalationInput.SecondsSinceStrategic`; once more than `TbmSpentAfterSeconds` (300) has passed,
+`CommanderPrepModel` scores a TBM launcher preparation at `TbmSpentScore` (0.6) with the reason
+`TBM spent` instead of 0.95 `kill the TBM launchers`. It remains in the list, just outranked.
+
+**Consequences.** After nuclear release the map keeps showing cyan preparations; the TBM ring stays but
+its 0.6 score puts it below the other preparations, so at the five-preparation cap it is the first to fall
+off the list. The crossover time is approximate to the 5 s evaluation tick.

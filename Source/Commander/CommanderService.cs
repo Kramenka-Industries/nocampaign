@@ -46,6 +46,7 @@ namespace NoCampaign.Commander
         private static float nextHeartbeat;
         private static bool loggedError;
         private static float nextPrepChat;
+        private static float strategicSince = -1f;
         private static FactionHQ lastLocalHq;
         private static bool lastLocalHqKnown;
         private static string localFactionName = string.Empty;
@@ -107,6 +108,7 @@ namespace NoCampaign.Commander
             nextEvaluate = 0f;
             nextHeartbeat = 0f;
             nextPrepChat = 0f;
+            strategicSince = -1f;
             revision = 0;
             loggedError = false;
             lastLocalHq = null;
@@ -591,7 +593,7 @@ namespace NoCampaign.Commander
             inputs.PreviousSince = since;
             inputs.FreeAiSlots = FreeAiSlots(hq);
 
-            inputs.Escalation = ReadEscalation();
+            inputs.Escalation = ReadEscalation(now);
 
             GatherAirbases(hq, inputs);
             GatherOwnForces(hq, inputs);
@@ -602,7 +604,7 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>The escalation state: the score against the mission's nuclear release thresholds.</summary>
-        private static EscalationInput ReadEscalation()
+        private static EscalationInput ReadEscalation(float now)
         {
             var escalation = new EscalationInput();
             try
@@ -631,6 +633,18 @@ namespace NoCampaign.Commander
             }
             catch (Exception)
             {
+            }
+
+            // Remember when the strategic threshold was crossed so a spent TBM launcher can be judged later. The
+            // score is mission-wide (the game raises it from whichever faction scored), so one clock serves all.
+            if (escalation.StrategicReached)
+            {
+                if (strategicSince < 0f) strategicSince = now;
+                escalation.SecondsSinceStrategic = now - strategicSince;
+            }
+            else
+            {
+                strategicSince = -1f;
             }
 
             return escalation;
