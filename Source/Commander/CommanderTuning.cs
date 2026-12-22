@@ -1,0 +1,48 @@
+// The weights and limits the focus model scores with. Plain fields with defaults; the config copies its
+// values in. See docs/SLICE-01-FOCUS.md section 1.
+namespace NoCampaign.Commander
+{
+    public sealed class CommanderTuning
+    {
+        /// <summary>Minimum time a focus holds before a better candidate may replace it, in seconds.</summary>
+        public float HoldSeconds = 60f;
+
+        /// <summary>How much better a challenger must score than the incumbent to replace it inside the hold margin.</summary>
+        public float SwapMargin = 1.25f;
+
+        /// <summary>Radius the ring shows when an objective has none of its own, in metres.</summary>
+        public float DefaultRadius = 4000f;
+
+        /// <summary>Enemy contacts closer than this add urgency and pressure, in metres.</summary>
+        public float AlertRadius = 8000f;
+
+        /// <summary>Distance at which the distance decay factor halves, in metres.</summary>
+        public float DistanceFalloff = 60000f;
+
+        /// <summary>Largest urgency bonus enemy presence can add.</summary>
+        public float UrgencyCap = 1.5f;
+
+        /// <summary>Lowest feasibility factor, so an empty air wing still leaves an objective viable.</summary>
+        public float FeasibilityFloor = 0.5f;
+
+        /// <summary>Highest urgency factor.</summary>
+        public float UrgencyCeiling = 2.5f;
+
+        /// <summary>Highest feasibility factor.</summary>
+        public float FeasibilityCeiling = 1.5f;
+
+        /// <summary>Value of an objective of the given type; 0 or below excludes it from the focus.</summary>
+        public float ObjectiveWeight(int objectiveType)
+        {
+            switch (objectiveType)
+            {
+                case CommanderObjectiveTypes.CaptureAirbase: return 1.0f;
+                case CommanderObjectiveTypes.DestroyUnits: return 0.9f;
+                case CommanderObjectiveTypes.ReachUnits: return 0.7f;
+                case CommanderObjectiveTypes.ReachWaypoints: return 0.6f;
+                case CommanderObjectiveTypes.SpotUnit: return 0.5f;
+                default: return 0f;
+            }
+        }
+    }
+}

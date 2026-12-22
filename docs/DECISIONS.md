@@ -1,0 +1,298 @@
+# Decisions
+
+Numbered log of choices that shape the campaign mod. Each entry keeps its context so a later change knows what
+it would be reversing. New entries go at the bottom.
+
+---
+
+## D-001 Commander scope: a per-faction commander inside NoCampaign
+
+**Date:** 2026-12-22
+
+**Context.** The game has no commander. AI air activity is `FactionHQ.DeployAIAircraft`, which spends the
+faction's AI slots on random airframes from the first airbase `SortAirbases` favours, and `CombatAI.ChooseHQTarget`,
+which picks whoever scores best on opportunity for that AI unit. "Priorities" exist only as a distance-weighted
+average over every objective and every known enemy, identical for all objectives (`FactionHQ.SortAirbases`),
+and nothing about any of it reaches players. A separate project (High Command) already exists outside this repo.
+
+**Decision.** The AI commander is built in NoCampaign as a per-faction, server-side brain that picks one
+priority focus at a time, biases the game's own AI toward it, and tells players what it is. It does not
+replace the game's AI; it steers it. High Command's flight-order layer stays its own project.
+
+**Consequences.** We own focus selection, AI bias, player communication, and the multiplayer sync of focus.
+Existing behaviour with the commander off stays byte-identical.
+
+---
+
+## D-002 Player-facing intent is drawn by NoCampaign itself
+
+**Date:** 2026-12-22
+
+**Context.** NO Map Overhaul (installed alongside this mod) already has map and 3D HUD drawing primitives,
+Steam sharing, labels and hit-testing. Using it would save the overlay work but would add a cross-mod
+dependency, change another repo, and tie our protocol to its `MapShape` model and channel configuration.
+
+**Decision.** The commander's focus is rendered inside NoCampaign. No compile-time or run-time dependency on
+NO Map Overhaul; no changes to it. We borrow the techniques it has already proven in game (a nested canvas
+parented under `DynamicMap.iconLayer`, positions as global x/z times `DynamicMap.mapDisplayFactor`, sizing by
+`1 / mapImage.localScale.x`, refresh on `DynamicMap.onMapChanged` at 10 Hz, and reading a `TextMeshProUGUI`
+font from an existing game text instead of loading one) but not its code or assembly.
+
+**Consequences.** We implement a small overlay (one ring, one label) plus our own tiny sync message. If the
+two mods should ever exchange data (focus as a drawing on a channel, say), that becomes a separate opt-in
+bridge rather than a dependency.
+
+---
+
+## D-003 The server computes focus; clients only display it
+
+**Date:** 2026-12-22
+
+**Context.** Save/load is already server-authoritative. A client's `FactionHQ.trackingDatabase` holds only
+what its own side observed, so the same inputs are not available on every machine, and the AI the focus
+steers runs on the server alone.
+
+**Decision.** `CommanderService` runs on the server only (player-host or dedicated). Clients never compute
+or override focus; they receive a small focus state and draw it. Singleplayer is the same code path (the
+player is the server).
+
+**Consequences.** Clients with the mod but a vanilla server see no commander overlay; the design makes that
+explicit rather than failing silently.
+
+---
+
+## D-004 Multiplayer from the start: own Steam Messages channel plus a chat line
+
+**Date:** 2026-12-22
+
+**Context.** Options for server-to-client delivery:
+
+- *Mirage custom message.* Decompiled `Mirage.MessageHandler.InvokeHandler` calls `player.SetError(...)` for an
+  unregistered message ID, so a modded server sending a custom Mirage message disconnects unmodded clients.
+  Rejected (the same finding NO Map Overhaul recorded).
+- *Reuse a synced game object.* No existing sync field can carry a focus without corrupting objective data,
+  and mods cannot add a `SyncVar` to the game's own behaviours.
+- *`ServerChat.SendToAll` only.* Works for every client including vanilla, but carries no geometry and is
+  easy to miss.
+- *Steam Networking Messages on our own channel.* Proven by NO Map Overhaul in this game; ignores vanilla
+  clients entirely.
+
+**Decision.** Do both:
+
+1. **Chat line** through `NuclearOption.ModdingApi.ServerChat.SendToAll` on every focus change. Every
+   player, modded or not, hears the commander's intent in words.
+2. **Focus state** over our own `SteamNetworkingMessages` channel (own channel id, same-faction checks,
+   hello/ack handshake, heartbeat, bounded payload) for same-faction clients that also run NoCampaign, so
+   their map shows the same ring and label.
+
+Include the Steam connection-callback ownership guard (as NO Map Overhaul does) and one
+`SteamNetworkingUtils.InitRelayNetworkAccess` call at startup; without the guard our sessions can be
+accepted by the game's Mirage socket.
+
+**Consequences.** The transport is the most expensive part of slice 1 and needs a two-PC check. The
+dedicated-server case (game-server Steam account sending to client accounts) must be verified early; see
+[SLICE-01-FOCUS.md](SLICE-01-FOCUS.md) risk R1 for the fallback.
+
+**Part 2 is superseded by [D-009](#d-009-sync-rides-the-games-own-mirage-connection).** Part 1 (the chat line)
+stands. The Steam side channel was chosen before checking how the game's own mod network messages are used in
+this ecosystem; it is not needed and adds a transport, a guard patch and a handshake for nothing.
+
+---
+
+## D-005 Pure focus model, thin Unity glue, game-free tests
+
+**Date:** 2026-12-22
+
+**Context.** Everything the commander decides is arithmetic over a handful of numbers. Most mod bugs in this
+ecosystem come from game glue, not from scoring.
+
+**Decision.** `CommanderFocusModel` takes plain inputs (positions in metres on a two-axis struct, times,
+weights) and returns a decision plus the ranked candidates and factor breakdown. No Unity types in the model,
+the tuning, or the wire DTO. Game glue only gathers inputs and applies the result. A Unity-free test project
+(`tests/NoCampaign.Tests`, console runner linking those files, `just test`) covers the model and the message
+validation.
+
+**Consequences.** New `just test` recipe and a second csproj; the plugin csproj must exclude `tests/**`.
+Scoring can be tuned and tested without launching the game.
+
+---
+
+## D-006 The only AI change in slice 1 is a target-selection bias
+
+**Date:** 2026-12-22
+
+**Context.** Ways to make AI obey the focus, cheapest first: bias target selection; bias which airbase and
+airframe the HQ deploys; give flights their own tasking. Spawn weighting doesn't stop an AI aircraft from
+chasing a stray truck across the map, and explicit tasking is a separate project.
+
+**Decision.** One Harmony postfix on the static `CombatAI.ChooseHQTarget(Unit, float, List<WeaponStation>)`.
+If the game's pick is inside the focus radius, it stands. Otherwise, candidates inside the focus radius are
+scored with the game's own public `CombatAI.AnalyzeTarget` and the best one replaces the pick only when it
+reaches a configurable fraction of the game's score. Any exception leaves the game's answer untouched.
+
+**Consequences.** A mod-side rework of target scoring is duplicated logic; a game update to `ChooseHQTarget`
+or `AnalyzeTarget` must be re-checked with `just inspect`. The swap decisions are logged so a bad focus is
+visible. Spawn weighting is deferred to slice 2.
+
+---
+
+## D-007 Focus is derived state, not saved state
+
+**Date:** 2026-12-22
+
+**Context.** Save/load already restores objectives, units, airbases and factions. A focus saved alongside
+them could point at an objective or unit that the restored mission no longer has.
+
+**Decision.** Focus is not written to `savegame_state.json`. After a load the commander resets and evaluates
+again within one tick (5 s), and the revision counter starts over. Clients clear their copy on mission change.
+
+**Consequences.** No savegame format bump; nothing in restore code changes.
+
+---
+
+## D-008 Commander graphics are display only
+
+**Date:** 2026-12-22
+
+**Context.** The overlay could be built as an editable drawing (moving, erasing, keeping after mission end).
+
+**Decision.** Focus graphics are read-only and never enter a drawing store or history: no erase, no move, no
+recolour, no channel dimming. They are hidden when the commander is off, when there is no focus, and outside a
+running mission. Their colour is fixed (amber) and identifies them as command graphics.
+
+**Consequences.** The overlay sits outside the map tools' state entirely; the only shared concern is staying
+under the game's unit icons in `DynamicMap.iconLayer`.
+
+---
+
+## D-009 Sync rides the game's own Mirage connection
+
+**Date:** 2026-12-22
+
+**Context.** How NO Map Overhaul shares drawings, checked in its source (`Sharing/`): it opens its *own* Steam
+Networking Messages sessions between the players' own Steam accounts on its own channel (`0x4E4D4F`), with a
+versioned hello handshake, a wire epoch (mission network id, mission start time, faction id), per-peer nonces and
+sequence numbers, snapshots at most twice a second plus a 5 s heartbeat, 15 s silence timeout, quarantine and
+receive budgets, and one Harmony patch (`SteamConnectionOwnershipPatch`) that keeps those Steam sessions'
+callbacks out of the game's Mirage socket. It does not use the game's connection for drawings at all, and its
+design notes say why: the installed Mirage decoder charges an error for a message id it has no handler for.
+
+Checking that penalty: `Mirage.MessageHandler.InvokeHandler` calls `player.SetError(20|60, …)` for an unknown
+message id, and `Mirage.NetworkPlayer.SetError` burns tokens from an error bucket; when the bucket is empty
+`NetworkServer.ErrorRateLimitReached` **disconnects the player**. So a Mirage message must never reach a peer
+that cannot handle it — but to a peer that can, it is the cheapest path there is.
+
+The game's modding ecosystem already does this: NoJettison (`JettisonNet.cs`) and Nooplaser (`Gx5Net.cs`) both
+register their own Mirage messages and send them over the game's connection. The mechanics, from the installed
+`Mirage.dll`:
+
+- `MessagePacker.GetId<T>()` is `StringHash.GetStableHashCode(typeof(T).FullName) & 0xFFFF` — a 16-bit id derived
+  from the type name, not from registration order, so independently built mods agree on it.
+- `MessagePacker.RegisterMessage<T>()` is public and throws `ArgumentException` if a *different* type already
+  holds that id, which doubles as a collision check.
+- `MessageHandler.RegisterHandler<T>(handler, allowUnauthenticated)` is public and installs the handler for that id.
+- The wire format is set by assigning the static delegates `Writer<T>.Write` and `Reader<T>.Read` (their setters
+  are internal; the two mods set them by reflection). `NetworkWriter.WriteString(value, maxLength)` /
+  `NetworkReader.ReadString(maxLength)` bound strings.
+- Sending is `INetworkPlayer.Send<T>(message, Channel.Reliable)` (`INetworkPlayer : IMessageSender`), and
+  `NetworkServer.SendToAll<T>(msg, authenticatedOnly, excludeLocalPlayer, channel)` for broadcasts.
+
+**Decision.** The commander's focus state travels as a **custom Mirage message on the game's own connection**,
+registered and sent exactly as above, addressed only to peers that announced they run the mod (D-010). No Steam
+side channel, no connection-ownership patch, no relay warm-up, no separate handshake, nonce, epoch, timeout or
+quarantine machinery: the game's session already provides the authenticated, ordered, reliable, connection-bound
+channel, and it closes with the connection. The chat line (D-004 part 1) stays. Harmony is used for the AI bias
+(D-006) and the overlay hooks, not for the transport.
+
+**Consequences.** Works unchanged on a player host and on a dedicated server (the server sends on its own
+connection; no Steam account of ours involved), so risk R1 of the earlier plan disappears. Message ids are
+16-bit hashes: a collision with another mod's message type is possible in principle, is detected when
+`RegisterMessage<T>` throws, and disables sync for that session rather than corrupting anything. Peers that never
+announce themselves get nothing, so unmodified clients never see an unknown id.
+
+---
+
+## D-010 Modded clients announce themselves with a server chat command
+
+**Date:** 2026-12-22
+
+**Context.** A server may only send the focus message (D-009) to peers that can decode it. Options looked at:
+
+- *Nooplaser's `Gx5Hello`*: every modded client sends an unconditional hello message on joining. On a vanilla
+  server that is an unknown message id: a log line and error points against the client.
+- *Game's chat command API* (`NuclearOption.ModdingApi.ChatCommands`): a server mod registers a command with
+  `RegisterServerCommand`; `ChatCommandCollections.RegisterModServerCommand` adds its descriptor to
+  `ChatCommandManager.modServerCommandDescriptors`, a `SyncList` that is synced to every client, so clients can
+  see which mod server commands the server offers. A client runs one with
+  `ChatCommandManager.i.ExecuteCommandLocal(name, args)`, which resolves the command **locally** and only sends
+  the `CmdExecuteCommand` ServerRpc when the server actually advertised it; otherwise it just shows "Unknown
+  command" on that client. The handler receives `ChatCommandRequest.Sender` (`PlayerHandle`, whose
+  `GetInternalPlayer().Owner` is the `INetworkPlayer`). `ChatCommandResult.Ok(null)` shows nothing in chat.
+
+**Decision.** The modded server registers a server chat command (working name `/nocampaign`) when the plugin
+loads — before any session starts, so the descriptor is in the synced list when a mission begins. A modded
+client, in a mission, sees the descriptor and calls `ExecuteCommandLocal("nocampaign", "<protocol>")` once per
+mission. The handler records the `INetworkPlayer` in a peer set together with the protocol the client sent,
+returns an empty `Ok`, and the server sends the focus message to those peers only, dropping peers that are no
+longer connected. The command is documented in the user guide; a vanilla server never receives anything from
+this path.
+
+**Consequences.** No stray message ever reaches a vanilla server or client, and a modded client on a vanilla
+server stays quiet. The command appears in every client's `/` autocomplete on a modded server, the only visible
+artefact; a distinctive name keeps it clear. The peer set lives in memory for the session and is cleared on
+session/mission change.
+
+---
+
+## D-011 Focus coordinates are GlobalPosition, never Unity world positions
+
+**Date:** 2026-12-22
+
+**Context.** Nooplaser's network note: Unity positions are relative to `Datum.origin`, a floating origin each
+machine shifts to follow its own camera, so a raw `transform.position` sent from the host lands somewhere else
+entirely on a client. The game therefore carries planet-relative `GlobalPosition` (x, y, z floats) over the wire
+(`Missile.RpcDetonate`, `GlobalPosition` serializers in `GeneratedNetworkCode`, `Transform.GlobalPosition()`).
+
+**Decision.** Every position the commander computes, stores, sends in the focus message and draws is a
+`GlobalPosition`. The message carries its three floats. `FocusOverlay` converts to map space with the global x
+and z, the way the map does (`MapPoint` takes east and north in metres).
+
+**Consequences.** Host and clients draw the ring at the same spot regardless of where each machine has moved its
+floating origin. A world-space position must never be put on the wire.
+
+
+---
+
+## D-012 One objective candidate, at its position nearest a friendly launch base
+
+**Date:** 2026-12-22
+
+**Context.** `MissionPosition.GetAllPositionsResults` returns one `PositionResult` per objective *position*, and an
+objective can hold several (for example one per target airbase), while the focus model keys candidates by id so the
+incumbent can be recognised on the next tick.
+
+**Decision.** The glue keeps one `ObjectiveInput` per objective id, choosing the position nearest our own
+launch-capable airbase, and drops the rest before scoring. Airbases are gathered before objectives so that choice
+can be made.
+
+**Consequences.** A multi-position objective is one candidate with one ring, and its id is stable across ticks.
+If an objective's nearest position changes, the focus point moves but the id stays, so the hold keeps it.
+
+---
+
+## D-013 The chat announcement is a server broadcast with the faction name
+
+**Date:** 2026-12-22
+
+**Context.** Each faction has its own focus, but the public chat API cannot address one faction without holding a
+`PlayerHandle`: `ServerChat.SendToPlayer` takes a `PlayerHandle`, whose constructor is internal. `ServerChat.SendToAll`
+is the supported entry point and turns into `ChatManager.RpcServerMessage` (a ClientRpc to every client, vanilla ones
+included).
+
+**Decision.** Announce with `ServerChat.SendToAll("COMMAND (<faction>): priority <name> - <reason>", false)`, naming
+the faction, once per focus change. The reliable, per-faction channel remains the Mirage message, which only reaches
+modded clients of that faction.
+
+**Consequences.** Both factions' announcements appear in the same chat scroll; the faction name disambiguates them.
+If a per-faction server chat line is wanted later, `ChatManager.RpcTargetServerMessage(player.Owner, …)` can be called
+directly per player of the faction instead.

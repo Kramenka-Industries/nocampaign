@@ -1,7 +1,7 @@
-# NO Dynamic Campaign - Save/Load (first step)
+# NO Dynamic Campaign
 
-This BepInEx 5 plugin makes a running Nuclear Option mission saveable and loadable as the first
-step toward a dynamic campaign.
+This BepInEx 5 plugin makes a running Nuclear Option mission saveable and loadable, and adds an AI
+commander that picks a priority focus for each faction and tells the players what it is.
 
 ## Features
 
@@ -24,17 +24,55 @@ step toward a dynamic campaign.
   multiplayer clients by the game's normal mission sync. Runtime-only details are restored on the
   server and synced through the game's normal sync variables/RPCs where available.
 
+## AI commander (first slice: priority focus)
+
+- **One priority focus per faction.** The server re-scores the mission's active objectives and known
+  enemy contacts every 5 seconds and picks the one thing that matters most now: the highest-value
+  objective in reach, or one of our airbases with enemies close to it. A focus holds for at least a
+  minute, and a challenger must score clearly better (25% by default) to replace it.
+- **AI targeting follows it.** The game's own AI target chooser (`CombatAI.ChooseHQTarget`) is
+  postfixed so AI aircraft prefer enemies inside the focus area when that choice is close to the
+  game's own pick. The game's choice stands when the focus has nothing better; with the commander
+  off or the bias at 0 the game behaves exactly as before.
+- **Players see it.** A read-only amber ring and a label (`PRIORITY · <name>` and the reason) appear
+  on the full map and minimap for the local faction. They are not drawings: no eraser, no undo, no
+  channel.
+- **Everyone hears it.** Each focus change is announced in server chat as
+  `COMMAND (<faction>): priority <name> - <reason>`, for every player including unmodified ones.
+- **Modded clients see the same focus.** The server sends the focus state as its own Mirage message
+  on the game's own connection, only to same-session clients that announced themselves by running
+  the `/nocampaign` server command (a client on a vanilla server sends nothing). Chat and the AI
+  bias stay server-side only.
+
+Commander settings live in the plugin's config file under `Commander`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | true | Run the commander |
+| `AI target bias` | 0.6 | How strongly AI targets prefer the focus area (0 turns the change off) |
+| `Announce in chat` | true | Server chat line on focus change |
+| `Sync focus` | true | Send the focus to modded clients |
+| `Show on map` | true | Draw the ring and label |
+| `Hold seconds` | 60 | Minimum time before the focus may change |
+| `Swap margin` | 1.25 | How much better a challenger must score |
+| `Debug logging` | false | Log candidate scoring and AI target swaps |
+
+The design and its limits are in [docs/SLICE-01-FOCUS.md](docs/SLICE-01-FOCUS.md); the decision
+record is in [docs/DECISIONS.md](docs/DECISIONS.md).
+
 ## Build and install
 
 The plugin targets .NET Standard 2.0 with C# 7.3 and requires the installed game assemblies.
 
 ```sh
 just build
+just test
 just install
 ```
 
-`just build` compiles against the game folder. `just install` copies `bin/NoCampaign.dll` into
-`BepInEx/plugins/`. Restart the game after installing.
+`just build` compiles against the game folder. `just test` runs the game-free tests of the pure
+commander logic (`tests/NoCampaign.Tests`, no game install needed). `just install` copies
+`bin/NoCampaign.dll` into `BepInEx/plugins/`. Restart the game after installing.
 
 The default game path is
 `~/.steam/debian-installation/steamapps/common/Nuclear Option`. Set
@@ -67,3 +105,9 @@ The **Load Savegame** tab filters the User list to folders containing `savegame_
   loading.
 - Use `just inspect Type [Method]` to inspect the installed game assembly. See the
   [inspector guide](tools/AssemblyInspector/README.md).
+
+## Docs
+
+Design notes and the plan for the next feature live in [docs/](docs/README.md): the
+[plan](docs/PLAN.md), the [decision log](docs/DECISIONS.md), and the
+[first commander slice](docs/SLICE-01-FOCUS.md).

@@ -21,6 +21,13 @@ install: build
     install -m 644 bin/NoCampaign.dll "$plugin_dir/NoCampaign.dll"
     printf '%s\n' "$plugin_dir/NoCampaign.dll"
 
+# Run the game-free tests for the pure commander logic (no game install needed).
+test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    DOTNET_CLI_HOME="${DOTNET_CLI_HOME:-/tmp/nocampaign-dotnet}" dotnet run --project tests/NoCampaign.Tests/NoCampaign.Tests.csproj -v:minimal
+
 # Inspect game assembly types, fields, method signatures, and optional IL.
 inspect type method="":
     #!/usr/bin/env bash

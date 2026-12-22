@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Game-free tests: only the pure commander files are linked in, so this runs without Nuclear Option installed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Source\Commander\CommanderFocus.cs" Link="Commander\CommanderFocus.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderInputs.cs" Link="Commander\CommanderInputs.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderTuning.cs" Link="Commander\CommanderTuning.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderText.cs" Link="Commander\CommanderText.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderFocusModel.cs" Link="Commander\CommanderFocusModel.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderFocusState.cs" Link="Commander\CommanderFocusState.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="CommanderFocusTests.cs" />
+    <Compile Include="CommanderFocusStateTests.cs" />
+  </ItemGroup>
+</Project>
