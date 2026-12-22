@@ -19,6 +19,20 @@ namespace NoCampaign.Tests
             ProgressLowersValue();
             EnemiesNearAnAirbaseGiveADefendFocus();
             LongLabelsAndReasonsAreClamped();
+            TheGracePeriodHoldsAtMissionStart();
+        }
+
+        private static void TheGracePeriodHoldsAtMissionStart()
+        {
+            var tuning = new CommanderTuning();
+            Program.Check(tuning.InGrace(0f), "in grace at mission start");
+            Program.Check(tuning.InGrace(299f), "in grace just before five minutes");
+            Program.Check(!tuning.InGrace(300f), "grace over at five minutes");
+            Program.Check(!tuning.InGrace(900f), "grace over later in the mission");
+
+            var off = new CommanderTuning();
+            off.GraceSeconds = 0f;
+            Program.Check(!off.InGrace(0f), "grace off means the commander plans at once");
         }
 
         private static void EmptyInputsGiveNoFocus()

@@ -29,7 +29,8 @@ commander that picks a priority focus for each faction and tells the players wha
 - **One priority focus per faction.** The server re-scores the mission's active objectives and known
   enemy contacts every 5 seconds and picks the one thing that matters most now: the highest-value
   objective in reach, or one of our airbases with enemies close to it.
-- **A grand plan at the start of the match.** At the first evaluation the commander sets a plan — what
+- **Opening grace period.** The commander holds for the first five minutes of mission time so the
+  battlefield can develop, then sets a plan — what
   objective is taken first, which airbase the attack goes from, and which base is held — and sticks
   to it for 20 minutes before reviewing it — or replans on the spot if the target is reached sooner (a
   base captured, a launcher site destroyed). The focus is pinned to the plan's target; threats are
@@ -77,6 +78,7 @@ Commander settings live in the plugin's config file under `Commander`:
 | `Sync focus` | true | Send the focus to modded clients |
 | `Show on map` | true | Draw the ring and label |
 | `Plan minutes` | 20 | How long the grand plan is kept before review |
+| `Grace minutes` | 5 | Mission time before the commander first plans and commands (0 = off) |
 | `Debug logging` | false | Log candidate scoring and AI target swaps |
 
 The design and its limits are in [docs/SLICE-01-FOCUS.md](docs/SLICE-01-FOCUS.md); the decision

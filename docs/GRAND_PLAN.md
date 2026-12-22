@@ -1,6 +1,17 @@
 # The grand plan
 
-At the first evaluation of a mission the commander sets one **grand plan** and sticks to it for at least
+## Opening grace period (5 minutes)
+
+The commander holds for the first **5 minutes of mission time** (`CommanderTuning.GraceSeconds = 300`,
+config `Commander → Grace minutes`): no plan, no focus, no subtasks, no preparations, no chat line, no
+sync and no AI target bias — the battlefield gets to develop first. The mission's own clock
+(`MissionManager.MissionTime`) is used, so a loaded savegame (whose mission time continues) skips the wait.
+`Grace minutes = 0` turns the grace off. The moment the grace ends the plan and focus appear together
+(the service forces an evaluation as soon as it expires).
+
+## The plan
+
+At the first evaluation after the grace the commander sets one **grand plan** and sticks to it for at least
 **20 minutes** (`CommanderTuning.PlanSeconds = 1200`, config `Commander → Plan minutes`), or until its target
 is gone. It is what a high command would set at the start of a match: what objective is taken first, which
 base the attack goes from, and which base is held.

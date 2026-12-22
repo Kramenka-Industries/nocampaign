@@ -532,3 +532,22 @@ plan and focus go null.
 **Consequences.** Reaching the target early replans immediately and announces the new plan; a target that
 merely stops being a candidate for another reason (a threat that lifted) replans within the normal 5 s tick.
 The objective hook is server-side only, like the evaluation.
+
+---
+
+## D-023 A five-minute opening grace period before the commander plans and commands
+
+**Date:** 2026-12-22
+
+**Context.** The commander planned and started commanding from the first tick of a mission, before units had
+spawned and the front had formed: the first plan was set on an empty battlefield.
+
+**Decision.** `CommanderTuning.GraceSeconds = 300` (config `Commander → Grace minutes`, 0 turns it off). The
+service reads the mission's own clock (`MissionManager.MissionTime`) and returns early from `ServerTick` while
+it is inside the grace: no evaluation, so no plan, focus, subtasks, preparations, chat line, sync message or
+AI target bias. `nextEvaluate` is kept at "now" during the grace so the first evaluation fires the moment it
+ends. A fallback clock (`now - missionStartedAt`) covers a manager that is not ready yet. Because a loaded
+savegame continues its mission time, it skips the grace and plans at once.
+
+**Consequences.** Nothing commander-related happens for the first five minutes of mission time; a spectator
+sees no rings either. The grace only affects the commander, not the game's own AI.

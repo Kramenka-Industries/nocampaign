@@ -41,6 +41,8 @@ namespace NoCampaign.Commander
         private static readonly List<CommanderFocusState> scratch = new List<CommanderFocusState>();
 
         private static Mission lastMission;
+        private static float missionStartedAt;
+        private static bool loggedGrace;
         private static MissionManager objectiveHookManager;
         private static readonly object ObjectiveEventOwner = new object();
         private static int revision;
@@ -107,6 +109,8 @@ namespace NoCampaign.Commander
             SinceByHq.Clear();
             ReceivedByFaction.Clear();
             lastMission = null;
+            missionStartedAt = 0f;
+            loggedGrace = false;
             objectiveHookManager = null;
             nextEvaluate = 0f;
             nextHeartbeat = 0f;
@@ -159,12 +163,31 @@ namespace NoCampaign.Commander
             {
                 Reset();
                 lastMission = MissionManager.CurrentMission;
+                missionStartedAt = now;
                 nextEvaluate = now;
             }
 
             // An objective finishing means the plan's target may just have been reached: re-evaluate on the same
             // frame instead of waiting for the 5 s tick, so the commander replans at once.
             EnsureObjectiveHook();
+
+            // Opening grace period: the commander neither plans nor commands while the battlefield develops. The
+            // mission's own clock is used, so a loaded savegame (whose mission time continues) skips the wait.
+            float missionTime = MissionTime(now);
+            float graceSeconds = Config.GraceSeconds();
+            if (graceSeconds > 0f && missionTime < graceSeconds)
+            {
+                if (!loggedGrace)
+                {
+                    loggedGrace = true;
+                    Debug.Log("[NoCampaign] Commander holding for the opening " + graceSeconds.ToString("0") +
+                        " s (mission time " + missionTime.ToString("0") + " s).");
+                }
+
+                // Evaluate the moment the grace ends.
+                nextEvaluate = now;
+                return;
+            }
 
             if (now >= nextEvaluate)
             {
@@ -202,6 +225,30 @@ namespace NoCampaign.Commander
                     Debug.LogWarning("[NoCampaign] Commander objective hook unavailable: " + exception.Message);
                 }
             }
+        }
+
+        /// <summary>
+        /// Mission time in seconds: the game's own clock when it is usable (a loaded savegame continues from its
+        /// saved mission time, so the opening grace is not re-armed), else the server's elapsed time since the
+        /// mission started.
+        /// </summary>
+        private static float MissionTime(float now)
+        {
+            MissionManager manager = NetworkSceneSingleton<MissionManager>.i;
+            if (manager != null)
+            {
+                try
+                {
+                    float time = manager.MissionTime;
+                    if (CommanderText.Finite(time) && time >= 0f) return time;
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            float fallback = now - missionStartedAt;
+            return fallback < 0f ? 0f : fallback;
         }
 
         private static void OnObjectiveCompleted(Objective objective)

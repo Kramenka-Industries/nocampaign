@@ -14,6 +14,7 @@ namespace NoCampaign.Commander
         public readonly ConfigEntry<bool> SyncFocus;
         public readonly ConfigEntry<bool> ShowOnMap;
         public readonly ConfigEntry<float> PlanMinutes;
+        public readonly ConfigEntry<float> GraceMinutes;
         public readonly ConfigEntry<bool> DebugLog;
 
         public CommanderConfig(ConfigFile config)
@@ -30,17 +31,28 @@ namespace NoCampaign.Commander
                 "Draw the focus ring and label on the map and minimap.");
             PlanMinutes = config.Bind(Section, "Plan minutes", 20f,
                 "How long the grand plan (which objective to take first, the attack line, the base held) is kept before review.");
+            GraceMinutes = config.Bind(Section, "Grace minutes", 5f,
+                "Mission time before the commander first plans and commands, so the battlefield develops first. 0 turns the grace period off.");
             DebugLog = config.Bind(Section, "Debug logging", false,
                 "Log candidate scoring and the AI targets the commander swapped.");
         }
 
-        /// <summary>The model's tuning with the configured plan length.</summary>
+        /// <summary>The model's tuning with the configured plan length and grace period.</summary>
         public CommanderTuning Tuning()
         {
             var tuning = new CommanderTuning();
             float minutes = PlanMinutes.Value;
             if (minutes >= 0f) tuning.PlanSeconds = minutes * 60f;
+            float grace = GraceMinutes.Value;
+            if (grace >= 0f) tuning.GraceSeconds = grace * 60f;
             return tuning;
+        }
+
+        /// <summary>The configured grace period in seconds (0 when off). Cheap enough for the per-frame tick.</summary>
+        public float GraceSeconds()
+        {
+            float minutes = GraceMinutes.Value;
+            return minutes > 0f ? minutes * 60f : 0f;
         }
 
         public float Bias()

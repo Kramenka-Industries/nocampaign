@@ -7,6 +7,19 @@ namespace NoCampaign.Commander
         /// <summary>Minimum time the grand plan holds before it may be reviewed and replaced, in seconds (20 minutes).</summary>
         public float PlanSeconds = 1200f;
 
+        /// <summary>
+        /// Grace period at the start of a mission, in seconds of mission time (5 minutes): the commander neither
+        /// plans nor commands before it, so the battlefield can develop first.
+        /// </summary>
+        public float GraceSeconds = 300f;
+
+        /// <summary>True while the mission is younger than the grace period: the commander holds (no plan, no
+        /// focus, no subtasks, no preparations, no chat, no sync, no AI bias).</summary>
+        public bool InGrace(float missionTimeSeconds)
+        {
+            return GraceSeconds > 0f && missionTimeSeconds < GraceSeconds;
+        }
+
         /// <summary>Radius the ring shows when an objective has none of its own, in metres.</summary>
         public float DefaultRadius = 4000f;
 
