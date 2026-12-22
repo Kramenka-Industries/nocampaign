@@ -11,6 +11,10 @@ step toward a dynamic campaign.
 - **Load Savegame tab in the singleplayer and multiplayer level selection.** The tab lists only
   User missions that have runtime savegame state. Select a savegame and confirm to start it in
   singleplayer or to host it from the multiplayer lobby screen.
+- **Delete Savegame button in the mission picker.** When a savegame is selected, the Delete
+  Savegame button becomes available and asks `Are you sure you want to delete <savegame name>?`
+  before removing the savegame folder. The mission list refreshes and selects the next savegame
+  if one remains.
 - Mission snapshot includes live unit positions/rotations/factions/loadouts/fuel, airbase
   ownership and state, faction funds/supplies/restrictions, and environment.
 - Runtime state additionally restores unit velocity, damageable hit points, weapon station ammo,

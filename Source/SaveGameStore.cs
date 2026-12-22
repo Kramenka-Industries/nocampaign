@@ -136,6 +136,36 @@ namespace NoCampaign
             return unique;
         }
 
+        /// <summary>Delete a savegame folder and clear cached mission lookups.</summary>
+        public static bool DeleteSaveGame(string saveName, out string error)
+        {
+            error = null;
+            try
+            {
+                if (string.IsNullOrEmpty(saveName))
+                {
+                    error = "No savegame was selected.";
+                    return false;
+                }
+                string folder = GetFolder(saveName);
+                if (!Directory.Exists(folder))
+                {
+                    error = "Savegame folder was not found: " + saveName;
+                    return false;
+                }
+                MissionGroup.UserGroup.DeleteMission(saveName);
+                MissionSaveLoad.ClearCache();
+                Debug.Log("[NoCampaign] Deleted savegame '" + saveName + "'.");
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error = exception.Message;
+                Debug.LogError("[NoCampaign] Failed to delete savegame '" + saveName + "': " + exception);
+                return false;
+            }
+        }
+
         /// <summary>Get the display label for a savegame key.</summary>
         public static string GetDisplayName(MissionKey key)
         {

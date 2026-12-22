@@ -48,6 +48,26 @@ namespace NoCampaign
         }
     }
 
+    [HarmonyPatch(typeof(MissionPicker), "Start")]
+    internal static class MissionPickerStartPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(MissionPicker __instance)
+        {
+            SaveGameUI.AddDeleteButton(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(MissionPicker), nameof(MissionPicker.SelectMission))]
+    internal static class MissionPickerSelectPatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(MissionKey item)
+        {
+            SaveGameUI.OnPickerSelect(item);
+        }
+    }
+
     [HarmonyPatch(typeof(LeaderboardMenu), "Awake")]
     internal static class LeaderboardMenuAwakePatch
     {
