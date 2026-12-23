@@ -143,10 +143,11 @@ The **Load Savegame** tab filters the User list to folders containing `savegame_
   custom network state sync message if needed.
 - Saving while paused works, but mission time in singleplayer continues from the saved value after
   loading.
-- **No Pilot Plus**: the commander's flights keep their own targets and hold points when No Pilot Plus is
-  installed (last-priority postfixes on `AssessHQTargets` and `RunEvadeMode`), and its tactics still fly our
-  aircraft; its mission profiles do, however, replace the focus-area bias for skilled AI aircraft with a
-  profile. See [docs/DECISIONS.md](docs/DECISIONS.md) D-033.
+- **No Pilot Plus**: the commander's flights keep their own targets, task areas and retirement; No Pilot Plus flies
+  the tactics for every AI aircraft, and its target picks for aircraft the commander did not task are weighted
+  towards the focus area. The contract is the read-only `NoCampaign.NoCampaignApi` class
+  ([docs/INTEROP.md](docs/INTEROP.md)); the last-priority postfixes on `AssessHQTargets` and `RunEvadeMode` stay as a
+  safety net. See [docs/DECISIONS.md](docs/DECISIONS.md) D-033, D-034.
 - Use `just inspect Type [Method]` to inspect the installed game assembly. See the
   [inspector guide](tools/AssemblyInspector/README.md).
 

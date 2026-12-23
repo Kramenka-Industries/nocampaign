@@ -838,3 +838,38 @@ What NPP hooks that touches the commander:
 - A commander flight whose mission profile NPP is told to fly (via `missions.txt`) may be steered by NPP's own
   CAP orbit when it has a target beyond its cap range (NPP's `TrySteer` for `cap`); the common inferred profiles
   do not orbit.
+
+## D-034 Commander API for No Pilot Plus; the boundary is enforced on both sides
+
+**Date:** 2026-12-23
+
+**Context.** D-033 made the commander's flights safe from No Pilot Plus (NPP) with last-priority postfixes, but the
+review of NPP's later phases found interference beyond those two hooks:
+- NPP's mission-profile target pick ran for every skilled AI aircraft, so the focus-area bias (`ChooseHQTarget`
+  postfix) no longer steered any skilled (≥0.8) aircraft with a target-preferring profile.
+- NPP's hunt started air-to-air fights when the stock target was not an aircraft (a bandit merely ahead inside 4 km,
+  100°), and its crank and offensive post-stall manoeuvres could pull a ground-task aircraft off its task; its
+  retreat turned a Winchester flight around regardless of the commander's task; its formation hold used a skipping
+  prefix on `RunAttackMode`/`ChooseCombatMode` which also skips postfixes (our area clamp) while holding.
+- NPP steered profiled aircraft with no target toward inferred points too, not only `missions.txt` ones.
+
+**Decision.**
+- Add `NoCampaign.NoCampaignApi` (`Source/Commander/NoCampaignApi.cs`, docs/INTEROP.md): a public, read-only,
+  versioned API — `CommanderActive`, `AnyFlight`, `IsFlight`, `TryGetTaskArea`, `TryGetFocusArea`.
+- NPP discovers it by reflection (`Interop.cs`, soft dependency, fails open, `[Tactics] RespectExternalTasking`
+  default on) and defers: a commander flight keeps its target, steering and retirement; only an immediate threat is
+  fought when the assigned target is not an aircraft; crank/post-stall need an air-to-air target; riposte missiles
+  on a ground task are self-defence only; retreat only on emergency fuel; the formation hold only pauses the stock
+  attack with no target and breaks on assignment.
+- NPP weights its profile target pick by the focus area for aircraft the commander did not task (x2 inside, x0.5
+  outside), which restores the plan's influence on skilled AI.
+- The D-033 last-priority postfixes stay as a safety net (they become no-ops for NPP-guided flights).
+
+**Consequences.**
+- The boundary: **the commander owns strategy** (what launches, where, against which class, when to retire);
+  **NPP owns the tactics** (how the pilots fly and fight whatever they were given). NPP's tactics now apply to every
+  AI aircraft, commander flights included, without changing their task.
+- The focus-area bias applies again to skilled AI: NPP's pick is weighted inside the focus, not replacing the bias.
+- With the NoCampaign API absent or renamed, NPP logs once and reverts to its own targeting/steering (the D-033
+  postfixes still protect the commander's flights).
+- `missions.txt` remains the mission author's override for AI the commander did not launch.
