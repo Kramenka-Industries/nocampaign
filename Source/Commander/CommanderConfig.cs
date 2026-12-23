@@ -13,6 +13,8 @@ namespace NoCampaign.Commander
         public readonly ConfigEntry<bool> AnnounceInChat;
         public readonly ConfigEntry<bool> SyncFocus;
         public readonly ConfigEntry<bool> ShowOnMap;
+        public readonly ConfigEntry<bool> HudCallout;
+        public readonly ConfigEntry<bool> DebugView;
         public readonly ConfigEntry<float> PlanMinutes;
         public readonly ConfigEntry<float> GraceMinutes;
         public readonly ConfigEntry<bool> SpawnWeighting;
@@ -30,6 +32,10 @@ namespace NoCampaign.Commander
                 "Send the focus to clients that run this mod, over the game's own connection.");
             ShowOnMap = config.Bind(Section, "Show on map", true,
                 "Draw the focus ring and label on the map and minimap.");
+            HudCallout = config.Bind(Section, "HUD callout", true,
+                "Show the focus as a label in the 3D HUD, pinned over the focus point (per client).");
+            DebugView = config.Bind(Section, "Debug view", false,
+                "Show a small on-screen list of the commander's state and ranked candidates (per client).");
             PlanMinutes = config.Bind(Section, "Plan minutes", 20f,
                 "How long the grand plan (which objective to take first, the attack line, the base held) is kept before review.");
             GraceMinutes = config.Bind(Section, "Grace minutes", 5f,

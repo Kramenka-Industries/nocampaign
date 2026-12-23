@@ -20,6 +20,7 @@
     <Compile Include="..\..\Source\Commander\CommanderPrepModel.cs" Link="Commander\CommanderPrepModel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderPlanModel.cs" Link="Commander\CommanderPlanModel.cs" />
     <Compile Include="..\..\Source\Commander\CommanderAirModel.cs" Link="Commander\CommanderAirModel.cs" />
+    <Compile Include="..\..\Source\Commander\CommanderHudText.cs" Link="Commander\CommanderHudText.cs" />
     <Compile Include="..\..\Source\Commander\CommanderFocusState.cs" Link="Commander\CommanderFocusState.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="CommanderFocusTests.cs" />
@@ -27,6 +28,7 @@
     <Compile Include="CommanderPrepTests.cs" />
     <Compile Include="CommanderPlanTests.cs" />
     <Compile Include="CommanderAirTests.cs" />
+    <Compile Include="CommanderHudTextTests.cs" />
     <Compile Include="CommanderFocusStateTests.cs" />
   </ItemGroup>
 </Project>

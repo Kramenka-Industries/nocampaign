@@ -725,3 +725,34 @@ task had no effect on what the HQ itself puts in the air.
 **Consequences.** With the commander on, the HQ's AI aircraft come from the plan's base and fit the current
 task; with the weighting off, or any error, nothing changes. `DeployVehicles`, depots and factories are not
 weighted. The hooks are applied by name: a renamed game method logs once and turns that part off.
+
+---
+
+## D-031 3D HUD callout and debug view, both per client
+
+**Date:** 2026-12-22
+
+**Context.** Slice 2's remaining polish: show the focus in the 3D HUD (the game's only HUD from 0.35) and give a
+debug list of the commander's state and ranking. Both are display preferences a player should be able to turn
+on or off for themselves, independently of the server's decisions.
+
+**Decision.** Two per-client config entries under `Commander`:
+- `HUD callout` (default on): `FocusHudCallout` clones the style of the game's 3D HUD text
+  (`PhysicalAirbaseOverlay.runwayLabel`, else `PhysicalHMDCenter.targetInfo`), creates a `TextMeshPro` on
+  `PhysicalHMDCenter` and each frame projects the focus to the screen
+  (`Camera.WorldToScreenPoint`) and places the text with `Camera.ScreenToCollimatedLocal` at
+  `PhysicalHUDRoot.CollimationDistance`. It shows the local faction's focus (a spectator: first displayed
+  side, faction-prefixed), says `NUCLEAR RELEASE` after the strategic threshold, and hides off screen, behind
+  the camera, on the 2D HUD or without a focus. The focus state now carries the focus's global altitude in
+  `Y` (already on the wire) so the 3D label lands on the point.
+- `Debug view` (default off): `CommanderDebugView` draws a small IMGUI list of the displayed state, subtasks,
+  preparations and plan, plus the ranked candidates with their factors on the server (stored per faction in
+  `CommanderService.RankedLines`).
+
+The wording is in the pure, unit-tested `CommanderHudText`. Because the settings are per-client config, a
+player can have the callout without the debug view, or the other way round, and a client on a vanilla/other
+server simply has nothing to show.
+
+**Consequences.** The map overlay (`Show on map`) and the HUD callout are separate switches. IMGUI needs
+`UnityEngine.IMGUIModule`, now referenced by the csproj. The 2D canvas HUD gets no callout (it is hidden in
+0.35); the debug view shows the server's ranking only on the server.

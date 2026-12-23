@@ -88,6 +88,8 @@ Commander settings live in the plugin's config file under `Commander`:
 | `Plan minutes` | 20 | How long the grand plan is kept before review |
 | `Grace minutes` | 5 | Mission time before the commander first plans and commands (0 = off) |
 | `Spawn weighting` | true | Steer the faction's AI aircraft deployments by the plan (base order, airframe fit) |
+| `HUD callout` | true | Show the focus in the 3D HUD over the focus point (per client) |
+| `Debug view` | false | Show an on-screen list of the commander's state and ranking (per client) |
 | `Debug logging` | false | Log candidate scoring and AI target swaps |
 
 The design and its limits are in [docs/SLICE-01-FOCUS.md](docs/SLICE-01-FOCUS.md); the decision

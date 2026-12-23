@@ -8,6 +8,9 @@ namespace NoCampaign.Commander
     internal sealed class CommanderRunner : MonoBehaviour
     {
         private readonly FocusOverlay _overlay = new FocusOverlay();
+        private readonly FocusHudCallout _callout = new FocusHudCallout();
+        private readonly CommanderDebugView _debugView = new CommanderDebugView();
+        private bool _server;
         private bool _wasActive;
         private bool _wasRunning;
         private Mission _clientMission;
@@ -20,6 +23,8 @@ namespace NoCampaign.Commander
         private void OnDestroy()
         {
             CommanderService.DisplayChanged -= OnDisplayChanged;
+            _callout.Reset();
+            _debugView.Reset();
         }
 
         private void OnDisplayChanged()
@@ -47,6 +52,7 @@ namespace NoCampaign.Commander
             }
 
             _wasActive = true;
+            _server = false;
 
             MissionManager manager = NetworkSceneSingleton<MissionManager>.i;
             bool running = manager != null && MissionManager.IsRunning && MissionManager.CurrentMission != null;
@@ -66,6 +72,7 @@ namespace NoCampaign.Commander
             }
 
             _wasRunning = true;
+            _server = manager.IsServer;
             if (manager.IsServer)
             {
                 CommanderService.ServerTick(Time.timeSinceLevelLoad);
@@ -87,6 +94,22 @@ namespace NoCampaign.Commander
             CommanderHandshake.Tick();
             CommanderNet.Tick();
             _overlay.Update();
+            _callout.Update();
         }
+
+        /// <summary>The on-screen debug list (per-client setting), drawn by IMGUI.</summary>
+        private void OnGUI()
+        {
+            if (!_wasRunning || CommanderService.Config == null) return;
+            try
+            {
+                _debugView.Draw(_server);
+            }
+            catch (System.Exception)
+            {
+                // IMGUI errors must never break the game loop; the view is a diagnostic only.
+            }
+        }
+
     }
 }

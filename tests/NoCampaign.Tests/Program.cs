@@ -17,6 +17,7 @@ namespace NoCampaign.Tests
             Run("preparations", CommanderPrepTests.Run);
             Run("plan", CommanderPlanTests.Run);
             Run("air", CommanderAirTests.Run);
+            Run("hud text", CommanderHudTextTests.Run);
             Run("focus state", CommanderFocusStateTests.Run);
 
             Console.WriteLine();

@@ -91,7 +91,7 @@ namespace NoCampaign.Commander
             state.Kind = focus.Kind;
             state.Revision = revision;
             state.X = focus.Position.East;
-            state.Y = 0f;
+            state.Y = CommanderText.Finite(focus.Position.Up) ? focus.Position.Up : 0f;
             state.Z = focus.Position.North;
             state.Radius = ClampRadius(focus.Radius);
             state.UnitId = focus.UnitId;

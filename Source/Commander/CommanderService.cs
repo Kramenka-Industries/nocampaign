@@ -55,6 +55,7 @@ namespace NoCampaign.Commander
         private static bool lastLocalHqKnown;
         private static string localFactionName = string.Empty;
         private static bool localInFaction;
+        private static readonly Dictionary<FactionHQ, List<string>> rankedLinesByHq = new Dictionary<FactionHQ, List<string>>();
 
         /// <summary>Config entries, set once by the plugin. Null until then, so nothing runs during startup.</summary>
         public static CommanderConfig Config;
@@ -108,6 +109,7 @@ namespace NoCampaign.Commander
             FocusByHq.Clear();
             SinceByHq.Clear();
             ReceivedByFaction.Clear();
+            rankedLinesByHq.Clear();
             lastMission = null;
             missionStartedAt = 0f;
             loggedGrace = false;
@@ -379,6 +381,7 @@ namespace NoCampaign.Commander
                     FocusDecision decision = CommanderFocusModel.Evaluate(inputs, tuning);
 
                     FocusByHq[hq] = decision.Focus;
+                    RecordRanked(hq, decision);
                     CommanderAirService.ServerTick(hq, decision.Focus, now);
                     bool subtasksChanged = SubtasksDiffer(previous, decision.Focus);
                     bool prepChanged = PrepDiffer(previous, decision.Focus);
@@ -983,6 +986,47 @@ namespace NoCampaign.Commander
             {
                 return string.Empty;
             }
+        }
+
+        /// <summary>Keeps a short ranked list per faction for the debug view (server side only).</summary>
+        private static void RecordRanked(FactionHQ hq, FocusDecision decision)
+        {
+            var lines = new List<string>();
+            if (decision.Ranked != null)
+            {
+                for (int i = 0; i < decision.Ranked.Count && i < 8; i++)
+                {
+                    FocusCandidate candidate = decision.Ranked[i];
+                    if (candidate == null) continue;
+                    lines.Add(candidate.Score.ToString("0.00") + "  " + candidate.Id + "  v=" +
+                        candidate.Value.ToString("0.00") + " u=" + candidate.Urgency.ToString("0.00") + " f=" +
+                        candidate.Feasibility.ToString("0.00") + " d=" + candidate.DistanceDecay.ToString("0.00") +
+                        " i=" + candidate.Intel.ToString("0.00") + "  " + candidate.Label);
+                }
+            }
+
+            rankedLinesByHq[hq] = lines;
+        }
+
+        /// <summary>The ranked candidates for a faction, for the debug view; empty when none were scored.</summary>
+        public static IReadOnlyList<string> RankedLines(FactionHQ hq)
+        {
+            List<string> lines;
+            return hq != null && rankedLinesByHq.TryGetValue(hq, out lines) ? lines : (IReadOnlyList<string>)Array.Empty<string>();
+        }
+
+        /// <summary>The faction headquarters the local player belongs to, or the first one with players (host fallback).</summary>
+        public static FactionHQ LocalHq()
+        {
+            if (lastLocalHqKnown) return lastLocalHq;
+            FactionHQ local;
+            if (GameManager.GetLocalHQ(out local) && local != null) return local;
+            foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
+            {
+                if (hq != null && hq.GetPlayers(false).Count > 0) return hq;
+            }
+
+            return null;
         }
 
         /// <summary>What an enemy contact is for tasking (air defence, TBM launcher, laser aircraft, ...).</summary>

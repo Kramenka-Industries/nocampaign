@@ -108,6 +108,26 @@ those follow the commander (`CommanderSpawnPatch`, hook `Commander → Spawn wei
 Any error, a missing method, no focus or no plan leaves the game exactly as it was; with `Spawn weighting`
 off nothing is touched.
 
+## HUD callout and debug view (per client)
+
+Both are **per-client** settings (each client's own config file decides; nothing is synced):
+
+- **`Commander → HUD callout`** (default on): the focus as a text in the game's **3D HUD**, pinned over the
+  focus point the way the game's own runway callout is (`FocusHudCallout`). It borrows the font and material of
+  `PhysicalAirbaseOverlay.runwayLabel` (falling back to `PhysicalHMDCenter.targetInfo`), sits on the
+  head-mounted layer at the camera's collimation distance (`Camera.ScreenToCollimatedLocal`), and reads
+  `PRIORITY · <label>` with the reason under it (a spectator's callout names the faction; after the strategic
+  threshold it reads `PRIORITY · NUCLEAR RELEASE · <label>`). It shows the local faction's focus (a spectator:
+  the first displayed side), hides when the point is behind the camera or off screen, on the 2D canvas HUD, or
+  when there is no focus. The focus's global altitude now travels in the state (`Y`) so the label lands on the
+  point in 3D.
+- **`Commander → Debug view`** (default off): a small on-screen list (`CommanderDebugView`, IMGUI) of the
+  displayed focus, its subtasks and preparations and the plan. On the server it also lists the ranked
+  candidates with their factors (`score id v= value u= urgency f= feasibility d= distance i= intel`); a client
+  says the ranking is server-side only.
+
+The wording of both lives in the pure, unit-tested `CommanderHudText`.
+
 ## Limits and what is next
 
 - One flight per task kind at a time, three flights per faction, 90 s cooldown per kind; 15 min per flight.
