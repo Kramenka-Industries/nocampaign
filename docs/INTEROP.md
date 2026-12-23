@@ -18,6 +18,23 @@ treat a missing member or a failed call as "no commander" and carry on with thei
 | `bool TryGetTaskArea(Aircraft, out GlobalPosition centre, out float radius)` | The area a flight works in: the task's centre in global coordinates and its radius in metres (`flight.Center`, `flight.HoldRadius`). False for any other aircraft. |
 | `bool TryGetFocusArea(Unit, out GlobalPosition centre, out float radius)` | The focus area of the aircraft's side (`CommanderService.FocusFor(hq)`): the focus point in global coordinates and its radius in metres. False while there is no focus (grace period, commander off, no mission). |
 
+## Verified against No Pilot Plus
+
+Checked against No Pilot Plus commit `561ae52` ("defer to NoCampaign commander tasking and weight profile picks by
+its focus area"). Its `Interop.cs` resolves, by reflection, exactly these three methods, and our built
+`NoCampaign.dll` carries them with the matching signatures:
+
+| No Pilot Plus asks for | Ours |
+| --- | --- |
+| `static bool IsFlight(Aircraft)` | `public static bool IsFlight(Aircraft aircraft)` |
+| `static bool TryGetTaskArea(Aircraft, out GlobalPosition, out float)` | `public static bool TryGetTaskArea(Aircraft aircraft, out GlobalPosition centre, out float radius)` |
+| `static bool TryGetFocusArea(Unit, out GlobalPosition, out float)` | `public static bool TryGetFocusArea(Unit unit, out GlobalPosition centre, out float radius)` |
+
+`CommanderActive`, `AnyFlight` and `Version` are ours alone (No Pilot Plus does not read them). The
+`GlobalPosition` No Pilot Plus receives is converted by it with `+ Datum.originPosition`, the same
+`ToLocalPosition` conversion we use, so the focus centre and radius land on the right spot in its local-space
+distance test.
+
 ## How No Pilot Plus uses it
 
 `Interop.cs` resolves `NoCampaign.NoCampaignApi` once by reflection (delegates; no compile-time dependency, nothing

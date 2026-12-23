@@ -16,12 +16,12 @@ namespace NoCampaign
         /// <summary>Bumped when an incompatible change is made to these members.</summary>
         public const int Version = 1;
 
-        /// <summary>True when the commander is enabled and evaluating this mission.</summary>
+        /// <summary>True when the commander is enabled and a mission is running.</summary>
         public static bool CommanderActive
         {
             get
             {
-                try { return NoCampaign.Commander.CommanderService.Active; }
+                try { return NoCampaign.Commander.CommanderService.Active && MissionManager.IsRunning; }
                 catch (Exception) { return false; }
             }
         }
@@ -50,7 +50,8 @@ namespace NoCampaign
 
         /// <summary>
         /// The area a commander flight is working in: the task's centre (GlobalPosition) and its radius in metres.
-        /// False for an aircraft the commander did not launch.
+        /// False for an aircraft the commander did not launch, or one it has already told to go home (its task is
+        /// over, so there is no area it is working in any more).
         /// </summary>
         public static bool TryGetTaskArea(Aircraft aircraft, out GlobalPosition centre, out float radius)
         {
@@ -61,6 +62,7 @@ namespace NoCampaign
             {
                 NoCampaign.Commander.CommanderFlight flight;
                 if (!NoCampaign.Commander.CommanderAirService.TryGetFlight(aircraft, out flight) || flight == null) return false;
+                if (flight.Returning) return false;
                 centre = flight.Center;
                 radius = flight.HoldRadius;
                 return true;

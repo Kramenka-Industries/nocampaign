@@ -829,7 +829,8 @@ What NPP hooks that touches the commander:
 - Everything is gated by `CommanderAirService.AnyFlights`, so with no commander flights both postfixes cost a
   static read.
 
-**Consequences (known, accepted interactions).**
+**Consequences (known, accepted interactions).** *(The first bullet was superseded by D-034: NPP now weights its
+profile picks by the focus area for aircraft the commander did not task.)*
 - With NPP installed, **the focus-area bias no longer applies to skilled (≥0.8) AI aircraft with a target-preferring
   profile**: NPP's profile targeting wins for them. The bias still applies to unskilled AI and to `fighter`/`sweep`
   profiles.
@@ -873,3 +874,8 @@ review of NPP's later phases found interference beyond those two hooks:
 - With the NoCampaign API absent or renamed, NPP logs once and reverts to its own targeting/steering (the D-033
   postfixes still protect the commander's flights).
 - `missions.txt` remains the mission author's override for AI the commander did not launch.
+- Verified against No Pilot Plus commit `561ae52`: its `Interop.cs` resolves `IsFlight(Aircraft)`,
+  `TryGetTaskArea(Aircraft, out GlobalPosition, out float)` and `TryGetFocusArea(Unit, out GlobalPosition, out float)`
+  by reflection, and our built `NoCampaign.dll` carries them with those exact signatures (see
+  [INTEROP.md](INTEROP.md)). `CommanderActive` now also requires a running mission and `TryGetTaskArea` returns false
+  for a flight the commander has told to go home (its task is over).
