@@ -118,8 +118,18 @@ namespace NoCampaign.Commander
         private static readonly Dictionary<Aircraft, CommanderFlight> byAircraft = new Dictionary<Aircraft, CommanderFlight>();
         private static readonly Dictionary<string, float> nextAllowed = new Dictionary<string, float>();
         private static readonly List<CatalogAircraft> catalog = new List<CatalogAircraft>();
+        private static readonly Dictionary<Loadout, AirLoadoutOption> loadoutCache = new Dictionary<Loadout, AirLoadoutOption>();
         private static bool catalogTried;
         private static bool loggedError;
+
+        /// <summary>
+        /// True while any commander flight is in the air. The per-frame game hooks (RunAttackMode, NoTarget) check
+        /// this first, so with no flights up (and none being adopted) they cost one static read per call.
+        /// </summary>
+        public static bool AnyFlights
+        {
+            get { return byAircraft.Count > 0 || pending.Count > 0; }
+        }
 
         /// <summary>Forget every flight and the launch cooldowns. Called when the mission ends or changes.</summary>
         public static void Reset()
@@ -128,6 +138,7 @@ namespace NoCampaign.Commander
             pending.Clear();
             byAircraft.Clear();
             nextAllowed.Clear();
+            loadoutCache.Clear();
         }
 
         /// <summary>The flight an aircraft is on, or false when the commander does not task it.</summary>
@@ -766,6 +777,20 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>Counts what a loadout carries by role, from the weapon mounts' own data.</summary>
+        /// <summary>
+        /// What a loadout carries, cached per loadout object: the spawn weighting asks for this for every airframe on
+        /// every 5 s tick, and walking the mounts each time would allocate for nothing.
+        /// </summary>
+        internal static AirLoadoutOption DescribeCached(Loadout loadout)
+        {
+            if (loadout == null) return null;
+            AirLoadoutOption cached;
+            if (loadoutCache.TryGetValue(loadout, out cached)) return cached;
+            cached = Describe(loadout, 0, string.Empty);
+            loadoutCache[loadout] = cached;
+            return cached;
+        }
+
         internal static AirLoadoutOption Describe(Loadout loadout, int index, string name)
         {
             var option = new AirLoadoutOption();

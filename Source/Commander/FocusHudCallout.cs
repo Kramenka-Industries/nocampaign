@@ -20,9 +20,17 @@ namespace NoCampaign.Commander
         private static readonly FieldInfo TargetInfoField =
             typeof(PhysicalHMDCenter).GetField("targetInfo", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
+        private static TextMeshPro _cachedStyle;
+
         private TextMeshPro _label;
         private Transform _layer;
         private string _text = string.Empty;
+        private int _textRevision = -1;
+        private string _textFaction;
+        private string _textLabel;
+        private string _textReason;
+        private bool _textStrategic;
+        private bool _textWithFaction;
         private bool _loggedError;
 
         /// <summary>Called every frame: positions and shows or hides the HUD callout.</summary>
@@ -77,17 +85,25 @@ namespace NoCampaign.Commander
                 return;
             }
 
-            string text = CommanderHudText.Callout(state, !CommanderService.IsLocalFaction(state.Faction));
-            if (text.Length == 0)
+            // The callout text is rebuilt only when the focus it shows changes, not every frame.
+            bool withFaction = !CommanderService.IsLocalFaction(state.Faction);
+            if (state.Revision != _textRevision || state.Faction != _textFaction || state.Label != _textLabel ||
+                state.Reason != _textReason || state.StrategicReached != _textStrategic || withFaction != _textWithFaction)
+            {
+                _textRevision = state.Revision;
+                _textFaction = state.Faction;
+                _textLabel = state.Label;
+                _textReason = state.Reason;
+                _textStrategic = state.StrategicReached;
+                _textWithFaction = withFaction;
+                _text = CommanderHudText.Callout(state, withFaction);
+                _label.text = _text;
+            }
+
+            if (_text.Length == 0)
             {
                 Hide();
                 return;
-            }
-
-            if (text != _text)
-            {
-                _text = text;
-                _label.text = text;
             }
 
             // The 3D HUD places its texts on the head-mounted layer at the collimation distance from a screen point.
@@ -131,7 +147,7 @@ namespace NoCampaign.Commander
             DestroyLabel();
             _layer = layer;
 
-            TextMeshPro style = FindStyle(layer);
+            TextMeshPro style = CachedStyle(layer);
             if (style == null) return false;
 
             var rect = new GameObject("NoCampaignFocusCallout", typeof(RectTransform)).GetComponent<RectTransform>();
@@ -158,6 +174,17 @@ namespace NoCampaign.Commander
             _label.enabled = false;
             _text = string.Empty;
             return true;
+        }
+
+        /// <summary>
+        /// The borrowed 3D HUD style, looked up once (the lookup walks the head-mounted layer's children); the
+        /// cached style is used again as long as it lives, so a new label never pays for the lookup.
+        /// </summary>
+        private static TextMeshPro CachedStyle(Transform layer)
+        {
+            if (_cachedStyle != null && _cachedStyle.font != null) return _cachedStyle;
+            _cachedStyle = FindStyle(layer);
+            return _cachedStyle;
         }
 
         /// <summary>The game's own 3D HUD text to borrow the font from: the runway label, else the target readout.</summary>

@@ -129,13 +129,13 @@ namespace NoCampaign.Commander
                 if (CommanderService.Config != null && !CommanderService.Config.SpawnWeighting.Value) return true;
                 if (__instance == null || __instance.faction == null) return true;
 
+                if (!HasFreeAiSlot(__instance)) return true;
+
                 Focus focus = CommanderService.FocusFor(__instance);
                 if (focus == null) return true;
 
                 CommanderAirService.FlightTask task;
                 if (!CommanderAirService.PickTask(focus, out task)) return true;
-
-                if (!HasFreeAiSlot(__instance)) return true;
 
                 if (TrySpawnForTask(__instance, task.Kind))
                 {
@@ -240,7 +240,7 @@ namespace NoCampaign.Commander
                     if (HasCargo(standard.loadout)) continue;
                     if (!SafeAllowed(standard, manager, hq)) continue;
 
-                    AirLoadoutOption option = CommanderAirService.Describe(standard.loadout, i, standard.Name);
+                    AirLoadoutOption option = CommanderAirService.DescribeCached(standard.loadout);
                     if (!CommanderAirModel.Fits(kind, option)) continue;
 
                     float score = FitScore(kind, option);
@@ -258,7 +258,7 @@ namespace NoCampaign.Commander
             // one fitting loadout already): use the default player loadout if it fits at all.
             Loadout fallback = definition.aircraftParameters.DefaultPlayerLoadout;
             if (fallback == null || HasCargo(fallback)) return null;
-            AirLoadoutOption fallbackOption = CommanderAirService.Describe(fallback, -1, "default");
+            AirLoadoutOption fallbackOption = CommanderAirService.DescribeCached(fallback);
             if (!CommanderAirModel.Fits(kind, fallbackOption)) return null;
             var fallbackStandard = new StandardLoadout();
             fallbackStandard.loadout = fallback;

@@ -34,6 +34,9 @@ namespace NoCampaign.Commander
         private static readonly Color PlanColor = new Color(0.55f, 1f, 0.55f, 0.9f);
         private static readonly Color PlateColor = new Color(0f, 0f, 0f, 0.6f);
 
+        /// <summary>The game's HUD text whose font the labels borrow; looked up once and kept while it lives.</summary>
+        private static TextMeshProUGUI _hudStyle;
+
         /// <summary>One marker to draw this refresh: the focus itself, one of its subtasks, or one of its preparations.</summary>
         private struct Spec
         {
@@ -63,6 +66,8 @@ namespace NoCampaign.Commander
         private DynamicMap _map;
         private RectTransform _layer;
         private Action _onMapChanged;
+        private int _specsVersion = -1;
+        private bool _specsVisible;
 
         /// <summary>Called every frame: follows the game's map object and rebuilds the layer if it was replaced.</summary>
         public void Update()
@@ -126,18 +131,30 @@ namespace NoCampaign.Commander
             float scale = _map.mapImage.transform.localScale.x;
             float inverse = scale > 1e-5f ? 1f / scale : 1f;
 
-            BuildSpecs(states);
+            // The specs carry strings, so they are rebuilt only when the displayed focus changes, not on every
+            // map refresh (10 Hz, and every frame while the map is panned): the geometry pass below runs every time.
+            int version = CommanderService.DisplayedVersion;
+            if (_specsVersion != version || !_specsVisible)
+            {
+                _specsVersion = version;
+                _specsVisible = true;
+                BuildSpecs(states);
+            }
 
+            // Markers are pooled: growing creates what is missing, shrinking just hides the extras, so neither the
+            // map refresh nor a change of tasks destroys and rebuilds game objects (and looks the HUD style up again).
             while (_markers.Count < _specs.Count)
             {
                 _markers.Add(CreateMarker());
             }
 
-            while (_markers.Count > _specs.Count)
+            for (int i = _specs.Count; i < _markers.Count; i++)
             {
-                Marker extra = _markers[_markers.Count - 1];
-                _markers.RemoveAt(_markers.Count - 1);
-                Destroy(extra);
+                Marker extra = _markers[i];
+                if (!extra.Shown) continue;
+                extra.Ring.enabled = false;
+                extra.LabelRoot.gameObject.SetActive(false);
+                extra.Shown = false;
             }
 
             for (int i = 0; i < _specs.Count; i++)
@@ -284,6 +301,7 @@ namespace NoCampaign.Commander
 
         private void HideAll()
         {
+            _specsVisible = false;
             for (int i = 0; i < _markers.Count; i++)
             {
                 Marker marker = _markers[i];
@@ -348,12 +366,6 @@ namespace NoCampaign.Commander
             return marker;
         }
 
-        private static void Destroy(Marker marker)
-        {
-            if (marker.Ring != null) UnityEngine.Object.Destroy(marker.Ring.gameObject);
-            if (marker.LabelRoot != null) UnityEngine.Object.Destroy(marker.LabelRoot.gameObject);
-        }
-
         private void Attach(DynamicMap map)
         {
             if (map.iconLayer == null) return;
@@ -389,6 +401,8 @@ namespace NoCampaign.Commander
             _layer = null;
             _markers.Clear();
             _specs.Clear();
+            _specsVersion = -1;
+            _specsVisible = false;
         }
 
         private static RectTransform NewRect(string name, Transform parent)
@@ -406,7 +420,7 @@ namespace NoCampaign.Commander
         /// <summary>Uses the game's HUD font and material so the label reads like the rest of the HUD; the font's own material, not a glow one.</summary>
         private static void ApplyHudStyle(TextMeshProUGUI text)
         {
-            TextMeshProUGUI style = FindHudStyle();
+            TextMeshProUGUI style = HudStyle();
             if (style == null || style.font == null) return;
 
             text.font = style.font;
@@ -417,6 +431,14 @@ namespace NoCampaign.Commander
             }
 
             text.fontStyle = style.fontStyle;
+        }
+
+        /// <summary>The borrowed HUD style, looked up only when it is missing (its lookup walks every loaded object).</summary>
+        private static TextMeshProUGUI HudStyle()
+        {
+            if (_hudStyle != null && _hudStyle.font != null) return _hudStyle;
+            _hudStyle = FindHudStyle();
+            return _hudStyle;
         }
 
         private static TextMeshProUGUI FindHudStyle()

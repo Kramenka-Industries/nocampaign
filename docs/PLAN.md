@@ -77,6 +77,9 @@ Findings that shape the code (types and members checked against the installed ga
 - No dependency on NO Map Overhaul; see [D-002](DECISIONS.md#d-002-player-facing-intent-is-drawn-by-nocampaign-itself).
 - Server is the only authority for campaign state (save/load and commander alike).
 - When a game member the plan relies on changes, re-check with `just inspect` and record the change here.
+- Performance rule: nothing per frame may allocate, reflect or scan the scene. Per-frame code reads cached
+  values and compares; strings, `GetComponent`, `FindObjectsOfTypeAll` and reflection belong to the 5 s
+  evaluation or a state change (see DECISIONS D-032).
 
 ## Open items
 

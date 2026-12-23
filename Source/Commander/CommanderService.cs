@@ -56,6 +56,9 @@ namespace NoCampaign.Commander
         private static string localFactionName = string.Empty;
         private static bool localInFaction;
         private static readonly Dictionary<FactionHQ, List<string>> rankedLinesByHq = new Dictionary<FactionHQ, List<string>>();
+        /// <summary>What each unit was classified as, refreshed on every evaluation: classifying inspects the unit's
+        /// stations (and GetComponent for a laser), which is far too much to repeat for every flight's target pick.</summary>
+        private static readonly Dictionary<Unit, EnemyClass> unitClass = new Dictionary<Unit, EnemyClass>();
 
         /// <summary>Config entries, set once by the plugin. Null until then, so nothing runs during startup.</summary>
         public static CommanderConfig Config;
@@ -110,6 +113,7 @@ namespace NoCampaign.Commander
             SinceByHq.Clear();
             ReceivedByFaction.Clear();
             rankedLinesByHq.Clear();
+            unitClass.Clear();
             lastMission = null;
             missionStartedAt = 0f;
             loggedGrace = false;
@@ -366,6 +370,7 @@ namespace NoCampaign.Commander
         private static void EvaluateAll(float now)
         {
             CommanderTuning tuning = Config.Tuning();
+            unitClass.Clear();
             try
             {
                 foreach (FactionHQ hq in FactionRegistry.GetAllHQs())
@@ -939,9 +944,11 @@ namespace NoCampaign.Commander
                 contact.UnitId = pair.Key.Id;
                 contact.Position = new MapPos(position.x, position.z, position.y);
                 contact.StrategicPriority = info.GetStrategicPriority();
-                contact.Class = Classify(unit);
+                EnemyClass contactClass = Classify(unit);
+                contact.Class = contactClass;
                 contact.Name = DisplayName(unit);
                 contact.AgeSeconds = age;
+                unitClass[unit] = contactClass;
                 inputs.Enemies.Add(contact);
 
                 // Per grid square: how much is known there and how fresh it is.
@@ -991,6 +998,15 @@ namespace NoCampaign.Commander
         /// <summary>Keeps a short ranked list per faction for the debug view (server side only).</summary>
         private static void RecordRanked(FactionHQ hq, FocusDecision decision)
         {
+            // Only the local debug view reads these lines, so they are built only when it is on: no strings per
+            // evaluation for a player who never opens it.
+            if (Config == null || !Config.DebugView.Value)
+            {
+                if (rankedLinesByHq.Count > 0) rankedLinesByHq.Clear();
+                RankedVersion++;
+                return;
+            }
+
             var lines = new List<string>();
             if (decision.Ranked != null)
             {
@@ -1006,7 +1022,11 @@ namespace NoCampaign.Commander
             }
 
             rankedLinesByHq[hq] = lines;
+            RankedVersion++;
         }
+
+        /// <summary>Changes whenever the ranked debug lines change, so the debug view can cache its text.</summary>
+        public static int RankedVersion { get; private set; }
 
         /// <summary>The ranked candidates for a faction, for the debug view; empty when none were scored.</summary>
         public static IReadOnlyList<string> RankedLines(FactionHQ hq)
@@ -1029,10 +1049,15 @@ namespace NoCampaign.Commander
             return null;
         }
 
-        /// <summary>What an enemy contact is for tasking (air defence, TBM launcher, laser aircraft, ...).</summary>
+        /// <summary>
+        /// What an enemy contact is for tasking (air defence, TBM launcher, laser aircraft, ...). Answer cached from
+        /// the last evaluation; a unit not seen then is classified now.
+        /// </summary>
         public static EnemyClass ClassOf(Unit unit)
         {
-            return Classify(unit);
+            if (unit == null) return EnemyClass.Other;
+            EnemyClass known;
+            return unitClass.TryGetValue(unit, out known) ? known : Classify(unit);
         }
 
         /// <summary>

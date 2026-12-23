@@ -24,6 +24,19 @@ namespace NoCampaign.Commander
         private static readonly FieldInfo TimeWithoutTargetField =
             typeof(AIPilotCombatModes).GetField("timeWithoutTarget", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
 
+        /// <summary>
+        /// Fast accessors for the fields the per-frame postfixes read: RunAttackMode and NoTarget run for every AI
+        /// aircraft on every fixed step, where a FieldInfo.GetValue would cost far more than the work itself.
+        /// </summary>
+        private static readonly AccessTools.FieldRef<object, Aircraft> StateAircraft =
+            AccessTools.FieldRefAccess<object, Aircraft>(StateAircraftField);
+
+        private static readonly AccessTools.FieldRef<object, GlobalPosition> Destination =
+            AccessTools.FieldRefAccess<object, GlobalPosition>(DestinationField);
+
+        private static readonly AccessTools.FieldRef<object, float> TimeWithoutTarget =
+            AccessTools.FieldRefAccess<object, float>(TimeWithoutTargetField);
+
         private static bool _loggedError;
 
         /// <summary>Installs the flight patches. A missing method is logged and leaves that part of the AI alone.</summary>
@@ -87,14 +100,17 @@ namespace NoCampaign.Commander
         /// <summary>A flight with no target holds over its area instead of flying to the closest objective or going home.</summary>
         private static void NoTargetPostfix(AIPilotCombatModes __instance)
         {
+            // No flight in the air anywhere: nothing to hold (the common case, and this runs for every AI aircraft).
+            if (!CommanderAirService.AnyFlights) return;
+
             try
             {
                 Aircraft aircraft = AircraftOf(__instance);
                 GlobalPosition point;
                 if (!CommanderAirService.TryGetHoldPoint(aircraft, out point)) return;
 
-                if (DestinationField != null) DestinationField.SetValue(__instance, point);
-                if (TimeWithoutTargetField != null) TimeWithoutTargetField.SetValue(__instance, 0f);
+                if (Destination != null) Destination(__instance) = point;
+                if (TimeWithoutTarget != null) TimeWithoutTarget(__instance) = 0f;
             }
             catch (Exception exception)
             {
@@ -105,18 +121,18 @@ namespace NoCampaign.Commander
         /// <summary>Keeps a flight's destination inside its area so it does not chase a target across the map.</summary>
         private static void RunAttackModePostfix(AIPilotCombatModes __instance)
         {
+            // Runs for every AI aircraft on every fixed step: bail out at once when the commander has no flights.
+            if (!CommanderAirService.AnyFlights) return;
+
             try
             {
-                if (DestinationField == null) return;
+                if (Destination == null) return;
                 Aircraft aircraft = AircraftOf(__instance);
                 if (aircraft == null) return;
 
-                object raw = DestinationField.GetValue(__instance);
-                if (!(raw is GlobalPosition)) return;
-
-                var destination = (GlobalPosition)raw;
+                GlobalPosition destination = Destination(__instance);
                 if (!CommanderAirService.TryConstrainDestination(aircraft, ref destination)) return;
-                DestinationField.SetValue(__instance, destination);
+                Destination(__instance) = destination;
             }
             catch (Exception exception)
             {
@@ -150,8 +166,8 @@ namespace NoCampaign.Commander
 
         private static Aircraft AircraftOf(AIPilotCombatModes state)
         {
-            if (state == null || StateAircraftField == null) return null;
-            return StateAircraftField.GetValue(state) as Aircraft;
+            if (state == null || StateAircraft == null) return null;
+            return StateAircraft(state) as Aircraft;
         }
 
         private static void LogOnce(string what, Exception exception)

@@ -28,6 +28,14 @@ namespace NoCampaign.Commander
             bool server)
         {
             var lines = new List<string>();
+            FillDebugLines(lines, states, ranked, server);
+            return lines;
+        }
+
+        /// <summary>Appends the debug view's lines to <paramref name="lines"/>, so a caller can reuse its list.</summary>
+        public static void FillDebugLines(List<string> lines, IReadOnlyList<CommanderFocusState> states,
+            IReadOnlyList<string> ranked, bool server)
+        {
             lines.Add("[NoCampaign] commander debug (" + (server ? "server" : "client") + ")");
             if (states == null || states.Count == 0)
             {
@@ -70,8 +78,6 @@ namespace NoCampaign.Commander
             {
                 lines.Add("(ranking is server-side only)");
             }
-
-            return lines;
         }
 
         private static string JoinSubtasks(List<CommanderSubtaskState> subtasks)

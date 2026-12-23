@@ -756,3 +756,37 @@ server simply has nothing to show.
 **Consequences.** The map overlay (`Show on map`) and the HUD callout are separate switches. IMGUI needs
 `UnityEngine.IMGUIModule`, now referenced by the csproj. The 2D canvas HUD gets no callout (it is hidden in
 0.35); the debug view shows the server's ranking only on the server.
+
+---
+
+## D-032 Performance pass: no per-frame allocations, no per-event IMGUI work, no reflection in per-step hooks
+
+**Date:** 2026-12-22
+
+**Context.** A player reported the game's own `PlayerLoopPerformanceTracker` warning (an Update/FixedUpdate/LateUpdate
+pass over 100 ms) and visible lag. The commander work had several per-frame costs: the map overlay rebuilt its
+label strings on every `onMapChanged` refresh (10 Hz, and every frame while the map is panned) and destroyed and
+recreated markers (each creation walked every loaded object for the HUD font) whenever the task count changed;
+the 3D HUD callout built its text every frame; the debug view (IMGUI, called for every event, not just once a
+frame) rebuilt its whole line list on each call; the flight patches read private fields with
+`FieldInfo.GetValue` for every AI aircraft on every fixed step; the spawn weighting re-walked every standard
+loadout's mounts on each 5 s tick; and classifying a unit (to find lasers/TBM launchers) inspected its stations
+with `GetComponent` for every contact, per flight, per target pick.
+
+**Decision.** A focused pass, no behaviour change:
+- `FocusOverlay`: specs (and their strings) are rebuilt only when `CommanderService.DisplayedVersion` changes;
+  the geometry pass runs on every map refresh with no allocations; markers are pooled (shrink hides, only
+  `Detach` destroys); the HUD style is cached once (its lookup uses `Resources.FindObjectsOfTypeAll`).
+- `FocusHudCallout`: the callout text is rebuilt only when the shown focus (revision, faction, label, reason,
+  strategic flag) changes; the borrowed 3D HUD style is cached.
+- `CommanderDebugView`: lines are cached by (displayed version, ranked version, server) and drawn only on the
+  IMGUI `Repaint` event with `GUI.Label` in fixed rects (no `GUILayout`). `CommanderService` only builds the
+  ranked debug lines while `Debug view` is on and exposes `RankedVersion`.
+- `CommanderFlightPatches`: `AccessTools.FieldRefAccess` compiled accessors instead of `FieldInfo.GetValue`,
+  and the `NoTarget`/`RunAttackMode` postfixes return at once while `CommanderAirService.AnyFlights` is false.
+- `CommanderAirService.DescribeCached` caches a loadout's role counts (used by the spawn weighting every tick);
+  `CommanderService.ClassOf` answers from a per-evaluation cache filled while gathering enemies.
+
+**Consequences.** Per-frame commander work is a handful of static reads and reference compares; per-map-refresh
+work is transform writes only when values change. Anything that still allocates runs at the 5 s evaluation or
+on a state change. The debug view is cheap enough to leave on.
