@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq.Expressions;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -8,6 +9,8 @@ using UnityEngine;
 //   ChooseHQTarget   - a flight attacks the TBM launcher or laser aircraft in its area (or nothing, for a scout)
 //   NoTarget         - a flight without a target holds over its area instead of flying off or going home
 //   RunAttackMode    - a flight's destination is kept inside its area
+//   AssessHQTargets  - last-priority postfix that re-asserts a flight's own target after any other mod's
+//                      override (No Pilot Plus replaces the target its own way for skilled AI, see D-033)
 //   RegisterFactionUnit / DisableUnit - adopt a newly spawned flight and drop a lost one
 // Each patch is applied by name so a game update that renames a method only logs and leaves the AI alone.
 // See docs/FLIGHT_TASKING.md and DECISIONS.md D-026.
@@ -37,6 +40,52 @@ namespace NoCampaign.Commander
         private static readonly AccessTools.FieldRef<object, float> TimeWithoutTarget =
             AccessTools.FieldRefAccess<object, float>(TimeWithoutTargetField);
 
+        private static readonly FieldInfo CurrentTargetField =
+            typeof(AIPilotCombatModes).GetField("currentTarget", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        private static readonly FieldInfo CurrentWeaponInfoField =
+            typeof(AIPilotCombatModes).GetField("currentWeaponInfo", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        private static readonly FieldInfo CurrentTargetTrackingField =
+            typeof(AIPilotCombatModes).GetField("currentTargetTracking", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        private static readonly FieldInfo TargetSearchResultsField =
+            typeof(AIPilotCombatModes).GetField("targetSearchResults", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+
+        private static readonly AccessTools.FieldRef<object, Unit> CurrentTarget =
+            CurrentTargetField != null ? AccessTools.FieldRefAccess<object, Unit>(CurrentTargetField) : null;
+
+        private static readonly AccessTools.FieldRef<object, WeaponInfo> CurrentWeaponInfo =
+            CurrentWeaponInfoField != null ? AccessTools.FieldRefAccess<object, WeaponInfo>(CurrentWeaponInfoField) : null;
+
+        private static readonly AccessTools.FieldRef<object, TrackingInfo> CurrentTargetTracking =
+            CurrentTargetTrackingField != null ? AccessTools.FieldRefAccess<object, TrackingInfo>(CurrentTargetTrackingField) : null;
+
+        /// <summary>The stock combat state's missile alerts; non-empty means a defence is under way.</summary>
+        private static readonly AccessTools.FieldRef<object, List<Missile>> MissileAlerts =
+            AccessTools.FieldRefAccess<object, List<Missile>>(
+                typeof(AIPilotCombatModes).GetField("missileAlerts", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public));
+
+        /// <summary>The stock evade mode as an int (0 = None): non-zero means the stock AI is evading.</summary>
+        private static readonly Func<AIPilotCombatModes, int> EvadeMode =
+            BuildEvadeModeReader();
+
+        private static Func<AIPilotCombatModes, int> BuildEvadeModeReader()
+        {
+            try
+            {
+                FieldInfo field = typeof(AIPilotCombatModes).GetField("evadeMode", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (field == null) return null;
+                ParameterExpression instance = Expression.Parameter(typeof(AIPilotCombatModes), "state");
+                Expression value = Expression.Convert(Expression.Field(instance, field), typeof(int));
+                return Expression.Lambda<Func<AIPilotCombatModes, int>>(value, instance).Compile();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private static bool _loggedError;
 
         /// <summary>Installs the flight patches. A missing method is logged and leaves that part of the AI alone.</summary>
@@ -49,6 +98,10 @@ namespace NoCampaign.Commander
                 new HarmonyMethod(typeof(CommanderFlightPatches), nameof(NoTargetPostfix)));
             Patch(harmony, typeof(AIPilotCombatModes), "RunAttackMode", null, null,
                 new HarmonyMethod(typeof(CommanderFlightPatches), nameof(RunAttackModePostfix)));
+            Patch(harmony, typeof(AIPilotCombatModes), "AssessHQTargets", null, null,
+                new HarmonyMethod(typeof(CommanderFlightPatches), nameof(AssessHqTargetsPostfix)) { priority = Priority.Last });
+            Patch(harmony, typeof(AIPilotCombatModes), "RunEvadeMode", null, null,
+                new HarmonyMethod(typeof(CommanderFlightPatches), nameof(RunEvadeModePostfix)) { priority = Priority.Last });
             Patch(harmony, typeof(FactionHQ), "RegisterFactionUnit", new[] { typeof(Unit) }, null,
                 new HarmonyMethod(typeof(CommanderFlightPatches), nameof(RegisterFactionUnitPostfix)));
             Patch(harmony, typeof(Unit), "DisableUnit", null, null,
@@ -138,6 +191,98 @@ namespace NoCampaign.Commander
             {
                 LogOnce("Commander flight area constraint failed", exception);
             }
+        }
+
+        /// <summary>
+        /// Re-asserts a commander flight's own target after the stock method and any other mod's target override
+        /// (No Pilot Plus replaces the target for skilled AI with a mission profile in a postfix on this same method).
+        /// Running with <see cref="Priority.Last"/> makes this the final word for a flight: the target its task names,
+        /// or none for a scout.
+        /// </summary>
+        private static void AssessHqTargetsPostfix(AIPilotCombatModes __instance)
+        {
+            if (!CommanderAirService.AnyFlights) return;
+
+            try
+            {
+                Aircraft aircraft = AircraftOf(__instance);
+                if (aircraft == null) return;
+
+                CombatAI.TargetSearchResults result;
+                if (!CommanderAirService.TryChooseFlightTarget(aircraft, aircraft.weaponStations, out result)) return;
+
+                if (TargetSearchResultsField != null)
+                {
+                    try
+                    {
+                        TargetSearchResultsField.SetValue(__instance, result);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                if (CurrentTarget != null) CurrentTarget(__instance) = result.target;
+                if (CurrentWeaponInfo != null) CurrentWeaponInfo(__instance) = result.chosenWeaponStation != null ? result.chosenWeaponStation.WeaponInfo : null;
+                if (CurrentTargetTracking != null)
+                {
+                    CurrentTargetTracking(__instance) = result.target != null && aircraft.NetworkHQ != null
+                        ? aircraft.NetworkHQ.GetTrackingData(result.target.persistentID)
+                        : null;
+                }
+
+                WeaponManager manager = aircraft.weaponManager;
+                if (manager == null) return;
+                if (result.chosenWeaponStation != null) manager.currentWeaponStation = result.chosenWeaponStation;
+                manager.ClearTargetList();
+                if (result.target != null) manager.AddTargetList(result.target);
+            }
+            catch (Exception exception)
+            {
+                LogOnce("Commander flight target re-assert failed", exception);
+            }
+        }
+
+        /// <summary>
+        /// A commander flight that has no target to fly to holds over its area, whatever another mod's steering put in
+        /// the evade destination (No Pilot Plus steers a profiled aircraft with no target toward its own station or
+        /// vector). Only in plain cruise: while the stock AI is evading (a missile alert or an evade mode) or attacking
+        /// a target, the stock (or the other mod's defensive) steering stands.
+        /// </summary>
+        private static void RunEvadeModePostfix(AIPilotCombatModes __instance, ref GlobalPosition evadeDestination)
+        {
+            if (!CommanderAirService.AnyFlights) return;
+
+            try
+            {
+                Aircraft aircraft = AircraftOf(__instance);
+                if (aircraft == null) return;
+
+                GlobalPosition hold;
+                if (!CommanderAirService.TryGetHoldPoint(aircraft, out hold)) return;
+
+                // Defending, or attacking a target: leave the steering alone.
+                if (IsDefending(__instance)) return;
+                if (CurrentTarget != null && CurrentTarget(__instance) != null) return;
+
+                evadeDestination = hold;
+                if (Destination != null) Destination(__instance) = hold;
+            }
+            catch (Exception exception)
+            {
+                LogOnce("Commander flight hold steering failed", exception);
+            }
+        }
+
+        private static bool IsDefending(AIPilotCombatModes state)
+        {
+            if (MissileAlerts != null)
+            {
+                List<Missile> alerts = MissileAlerts(state);
+                if (alerts != null && alerts.Count > 0) return true;
+            }
+
+            return EvadeMode != null && EvadeMode(state) != 0;
         }
 
         private static void RegisterFactionUnitPostfix(FactionHQ __instance, Unit unit)

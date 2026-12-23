@@ -790,3 +790,51 @@ with `GetComponent` for every contact, per flight, per target pick.
 **Consequences.** Per-frame commander work is a handful of static reads and reference compares; per-map-refresh
 work is transform writes only when values change. Anything that still allocates runs at the 5 s evaluation or
 on a state change. The debug view is cheap enough to leave on.
+
+---
+
+## D-033 Interference with No Pilot Plus (ki.nopilotplus) and what we do about it
+
+**Date:** 2026-12-23
+
+**Context.** No Pilot Plus (NPP) gives every AI pilot better tactics and mission profiles (`cap`, `sweep`,
+`intercept`, `escort`, `sead`, `strike`, `cas`, `antiship`, inferred from the loadout or set in
+`NoPilotPlus/missions.txt`), server-side only. Both mods hook the stock combat AI, so we read its sources to
+check the overlap.
+
+What NPP hooks that touches the commander:
+- `AIPilotCombatModes.AssessHQTargets` **postfix** (`Orders`): for skilled AI (`skill >= 0.8` by default) with a
+  profile that prefers targets (all except `fighter`/`sweep`), it replaces the chosen target with its own
+  profile-weighted pick. It runs **after** our `CombatAI.ChooseHQTarget` postfix (the focus bias) and after our
+  commander-flight prefix, so it wins. Commander flights spawn with `skill = 1`, so they count as skilled.
+- `AIPilotCombatModes.RunEvadeMode` **postfix** (`Orders`, `Defence`): steers an active profiled aircraft that has
+  **no target** toward its profile's own point (CAP orbit, sweep vector, SEAD radar, …), overwriting the evade
+  destination — i.e. the flight's steer target every fixed step.
+- `AIPilotCombatModes.RunAttackMode` / `ChooseCombatMode` **prefix** (`FlightPatches.HoldAttackPrefix`): skips the
+  stock attack while a formation is holding. Ours on `RunAttackMode` is a postfix (area clamp), so at worst the
+  clamp is skipped while holding — harmless.
+- `MissionManager.SetMission` postfix (resets its caches) — independent of ours.
+- NPP does **not** hook `FactionHQ.SortAirbases`, `FactionHQ.DeployAIAircraft`, `CombatAI.ChooseHQTarget`,
+  `Unit.DisableUnit` or `FactionHQ.RegisterFactionUnit`, so spawn weighting and flight adoption don't clash.
+
+**Decision.**
+- `CommanderFlightPatches` adds a last-priority (`Priority.Last`) postfix on `AIPilotCombatModes.AssessHQTargets`
+  that re-asserts the commander flight's own target (the state's `currentTarget`, weapon info, tracking,
+  `targetSearchResults` and the weapon manager's target list) after any other mod's override. For a scout that
+  means no target again.
+- Another last-priority postfix on `RunEvadeMode` re-points a commander flight that is in plain cruise (no
+  missile alerts, evade mode None) and has no target back to its hold point (the stand-off point or the area
+  centre), undoing NPP's profile steering for our flights. While the stock AI is evading, or the flight is
+  attacking a target, nothing is touched, so NPP's defensive manoeuvres and the stock attack run stand.
+- Everything is gated by `CommanderAirService.AnyFlights`, so with no commander flights both postfixes cost a
+  static read.
+
+**Consequences (known, accepted interactions).**
+- With NPP installed, **the focus-area bias no longer applies to skilled (≥0.8) AI aircraft with a target-preferring
+  profile**: NPP's profile targeting wins for them. The bias still applies to unskilled AI and to `fighter`/`sweep`
+  profiles.
+- NPP's tactics (energy fighting, missile defence, formation, retreat) still apply to commander flights, as to
+  every AI aircraft; that is complementary and intended.
+- A commander flight whose mission profile NPP is told to fly (via `missions.txt`) may be steered by NPP's own
+  CAP orbit when it has a target beyond its cap range (NPP's `TrySteer` for `cap`); the common inferred profiles
+  do not orbit.
