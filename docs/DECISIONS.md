@@ -879,3 +879,21 @@ review of NPP's later phases found interference beyond those two hooks:
   by reflection, and our built `NoCampaign.dll` carries them with those exact signatures (see
   [INTEROP.md](INTEROP.md)). `CommanderActive` now also requires a running mission and `TryGetTaskArea` returns false
   for a flight the commander has told to go home (its task is over).
+
+## D-035 Never focus or task an airbase we already own
+
+**Date:** 2026-12-28
+
+**Context.** D-017 stopped `OCA` on our own airbase in the subtask layer, but the focus model still scored every
+live objective: a `CaptureAirbase` objective whose target airbase is already ours became the focus and the plan
+target (`take <own base>`), and the scout preparation could be sent to its square. A multi-airbase capture
+objective could also pick our own airbase as its point because D-012 chose the position nearest our launch base.
+
+**Decision.** An objective on an airbase we already own is never a target:
+- `ObjectiveInput.TargetsOwnAirbase` is true for a `CaptureAirbase` objective whose `CaptureTargetOwner` is
+  `Own`; `CommanderFocusModel.ScoreObjective` skips it and `CommanderPrepModel.AddScout` never scouts it.
+- `GatherObjectives` resolves ownership per objective position and skips our own airbases before choosing the
+  objective's point, so a multi-airbase capture objective points at an enemy or neutral field instead.
+
+**Consequences.** Own airbases no longer appear as focus/plan targets or scout prep, and the attack tasks
+(OCA/STRIKE) only ever point at enemy (or neutral for `SEIZE`) territory. A neutral base still gets `SEIZE`.

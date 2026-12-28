@@ -84,6 +84,12 @@ namespace NoCampaign.Commander
                 return null;
             }
 
+            // Our own airbase is not something to attack or capture: the commander never focuses on it.
+            if (objective.TargetsOwnAirbase)
+            {
+                return null;
+            }
+
             float weight = tuning.ObjectiveWeight(objective.Type);
             if (weight <= 0f)
             {

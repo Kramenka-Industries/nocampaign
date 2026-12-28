@@ -19,6 +19,7 @@ namespace NoCampaign.Tests
             EnemyAirDefenceNearTheFocusGetsDead();
             AStaleAirDefenceContactIsNotTasked();
             UnscoutedObjectiveGetsScout();
+            UnscoutedOwnAirbaseObjectiveIsNotScouted();
             LaserAircraftGetsAbl();
             TbmLauncherGetsTbm();
             ProgressToStrategicRaisesPrepScores();
@@ -140,6 +141,28 @@ namespace NoCampaign.Tests
             Program.Check(scout != null, "an unscouted objective gets a SCOUT preparation");
             Program.Equal("SCOUT", scout.Code, "scout code");
             Program.Equal("S1", scout.Label, "scout names the square");
+        }
+
+        private static void UnscoutedOwnAirbaseObjectiveIsNotScouted()
+        {
+            CommanderInputs inputs = Base();
+            inputs.Intel.Clear();
+            var own = new ObjectiveInput();
+            own.Id = "our-field";
+            own.Label = "our-field";
+            own.Type = CommanderObjectiveTypes.CaptureAirbase;
+            own.CaptureTargetOwner = AirbaseOwnership.Own;
+            own.Position = new MapPos(40000f, 0f);
+            own.Radius = 3000f;
+            own.HasPosition = true;
+            own.FactionMatches = true;
+            own.Square = "S0";
+            inputs.Objectives.Insert(0, own);
+
+            Focus focus = Build(inputs, new EscalationInput());
+            PrepTask scout = Find(focus, PrepKind.Scout);
+            Program.Check(scout != null, "the enemy objective still gets a SCOUT preparation");
+            Program.Equal("S1", scout.Label, "the scout goes to the enemy objective's square, not our own base");
         }
 
         private static void LaserAircraftGetsAbl()

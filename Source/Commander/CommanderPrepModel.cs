@@ -116,6 +116,8 @@ namespace NoCampaign.Commander
             {
                 ObjectiveInput objective = inputs.Objectives[i];
                 if (objective == null || !objective.HasPosition || !objective.FactionMatches) continue;
+                // Never scout our own airbase: it is not a target and its square is ours already.
+                if (objective.TargetsOwnAirbase) continue;
                 if (CommanderIntel.IsFresh(inputs, objective.Square, tuning.MaxIntelAgeSeconds)) continue;
                 target = objective;
                 break;

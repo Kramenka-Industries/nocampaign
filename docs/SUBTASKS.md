@@ -30,7 +30,9 @@ and drawn on the map next to the focus ring. Decision record: [DECISIONS.md](DEC
   to our own troops when nothing is near the focus). Ties break on the unit id, so the pick is stable.
 - **Neutral airbases are not OCA targets.** Only an enemy-owned airbase gets an `OCA` (offensive counter-air)
   task; a neutral one is an airfield seizure (`SEIZE`), and one we already own gets no primary task at all
-  (ownership comes from `Airbase.CurrentHQ` on the server).
+  (ownership comes from `Airbase.CurrentHQ` on the server). A capture objective on an airbase we already own is
+  not a focus, plan target, scout or attack task either: attacks are only ordered on enemy territory. When a
+  capture objective lists several airbases, our own are skipped before one is picked as its point.
 - **Defend focus** (our airbase threatened): the screen over that base comes first, then `SEAD`, `CAP` and `CAS`
   on the threats near it.
 - **Order and limit:** tasks are sorted by a fixed weight (`STRIKE`/`OCA` 0.9, `SEAD` 0.75, `CAP` 0.7, `CAS` 0.6,

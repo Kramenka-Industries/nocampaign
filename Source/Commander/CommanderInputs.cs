@@ -53,6 +53,15 @@ namespace NoCampaign.Commander
 
         /// <summary>The map grid square the objective sits in (the game's grid label), empty when unknown.</summary>
         public string Square = string.Empty;
+
+        /// <summary>
+        /// True when this is a capture-airbase objective whose airbase we already own: it is not a target and must
+        /// never be chosen as a focus, plan target, scout or attack task (we only order attacks on enemy territory).
+        /// </summary>
+        public bool TargetsOwnAirbase
+        {
+            get { return Type == CommanderObjectiveTypes.CaptureAirbase && CaptureTargetOwner == AirbaseOwnership.Own; }
+        }
     }
 
     /// <summary>What an enemy contact is, as far as the commander cares for tasking.</summary>

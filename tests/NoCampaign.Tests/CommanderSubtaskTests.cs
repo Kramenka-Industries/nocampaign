@@ -66,10 +66,8 @@ namespace NoCampaign.Tests
             ObjectiveInput objective = Objective("feldspar", 0f, CommanderObjectiveTypes.CaptureAirbase);
             objective.CaptureTargetOwner = AirbaseOwnership.Own;
             CommanderInputs inputs = Base(objective);
-            Focus focus = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
-            Program.Check(Find(focus, SubtaskKind.Oca) == null, "no OCA task on our own airbase");
-            Program.Check(Find(focus, SubtaskKind.Seize) == null, "no SEIZE task on our own airbase");
-            Program.Check(Find(focus, SubtaskKind.Strike) == null, "no STRIKE task on our own airbase");
+            Focus decision = CommanderFocusModel.Evaluate(inputs, new CommanderTuning()).Focus;
+            Program.Check(decision == null, "our own airbase is no focus at all");
         }
 
         private static void TheScreenGoesWhereThePressureIs()

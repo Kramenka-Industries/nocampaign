@@ -11,6 +11,8 @@ namespace NoCampaign.Tests
         {
             EmptyInputsGiveNoFocus();
             SingleObjectiveBecomesFocus();
+            AnObjectiveOnOurOwnAirbaseIsNotAFocus();
+            AnObjectiveOnOurOwnAirbaseIsNotThePlanTarget();
             SameInputsGiveTheSameAnswer();
             TiesPreferTheIncumbent();
             ACompletedIncumbentIsReplacedAtOnce();
@@ -55,6 +57,33 @@ namespace NoCampaign.Tests
             Program.Equal(500f, decision.Focus.Radius, "radius follows the objective");
             Program.Equal("alpha", decision.Focus.Label, "label");
             Program.Check(decision.Focus.Factors.Count == 5, "factor breakdown kept");
+        }
+
+        private static void AnObjectiveOnOurOwnAirbaseIsNotAFocus()
+        {
+            CommanderInputs inputs = Base();
+            ObjectiveInput own = Objective("our-field", 500f, CommanderObjectiveTypes.CaptureAirbase);
+            own.CaptureTargetOwner = AirbaseOwnership.Own;
+            inputs.Objectives.Add(own);
+
+            FocusDecision decision = CommanderFocusModel.Evaluate(inputs, new CommanderTuning());
+            Program.Check(decision.Focus == null, "our own airbase is never a focus");
+            Program.Check(decision.Ranked.Count == 0, "our own airbase is not ranked as a target");
+            Program.Check(decision.Plan == null, "our own airbase is not a plan target");
+        }
+
+        private static void AnObjectiveOnOurOwnAirbaseIsNotThePlanTarget()
+        {
+            CommanderInputs inputs = Base();
+            ObjectiveInput own = Objective("our-field", 500f, CommanderObjectiveTypes.CaptureAirbase);
+            own.CaptureTargetOwner = AirbaseOwnership.Own;
+            inputs.Objectives.Add(own);
+            ObjectiveInput enemy = Objective("enemy-field", 500f, CommanderObjectiveTypes.DestroyUnits);
+            inputs.Objectives.Add(enemy);
+
+            FocusDecision decision = CommanderFocusModel.Evaluate(inputs, new CommanderTuning());
+            Program.Equal("objective:enemy-field", decision.Focus.Id, "the enemy objective is the focus");
+            Program.Equal("objective:enemy-field", decision.Plan.TargetId, "the plan attacks the enemy objective");
         }
 
         private static void SameInputsGiveTheSameAnswer()

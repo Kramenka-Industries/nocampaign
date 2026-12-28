@@ -829,6 +829,12 @@ namespace NoCampaign.Commander
 
                 string id = objective.SavedObjective.UniqueName ?? string.Empty;
                 var position = new MapPos(result.Position.x, result.Position.z, result.Position.y);
+                AirbaseOwnership owner = CaptureTargetOwnerAt(objective, position, hq, AirbaseOwnership.Unknown);
+
+                // A capture objective can list several airbases: our own airbases among them are not targets and must
+                // never be chosen as the objective's point (the commander only orders attacks on enemy territory).
+                if (objective is CaptureAirbaseObjective && owner == AirbaseOwnership.Own) continue;
+
                 ObjectiveInput existing;
                 if (byObjective.TryGetValue(id, out existing))
                 {
@@ -836,7 +842,7 @@ namespace NoCampaign.Commander
                     {
                         existing.Position = position;
                         existing.Radius = result.Range.HasValue ? result.Range.Value : 0f;
-                        existing.CaptureTargetOwner = CaptureTargetOwnerAt(objective, position, hq, existing.CaptureTargetOwner);
+                        existing.CaptureTargetOwner = owner;
                     }
 
                     continue;
@@ -853,7 +859,7 @@ namespace NoCampaign.Commander
                 input.Radius = result.Range.HasValue ? result.Range.Value : 0f;
                 input.HasPosition = true;
                 input.FactionMatches = objective.FactionHQ == null || objective.FactionHQ == hq;
-                input.CaptureTargetOwner = CaptureTargetOwnerAt(objective, position, hq, AirbaseOwnership.Unknown);
+                input.CaptureTargetOwner = owner;
                 input.Square = SquareName(new GlobalPosition(result.Position.x, 0f, result.Position.z));
                 byObjective.Add(id, input);
                 inputs.Objectives.Add(input);
