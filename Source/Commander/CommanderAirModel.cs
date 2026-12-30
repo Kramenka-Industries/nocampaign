@@ -84,8 +84,17 @@ namespace NoCampaign.Commander
     {
         public string Id = string.Empty;
         public string Name = string.Empty;
+
+        /// <summary>List price of the airframe, paid only when the faction has to buy one.</summary>
         public float Cost;
         public int RankRequired;
+
+        /// <summary>
+        /// True when the faction already holds an unreserved airframe of this type: flying it costs nothing
+        /// (marginal cost 0) and the reserve is left alone, so it always beats buying anything.
+        /// </summary>
+        public bool InStock;
+
         public List<AirLoadoutOption> Loadouts = new List<AirLoadoutOption>();
     }
 
@@ -186,8 +195,10 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>
-        /// Picks the cheapest aircraft that can do the task, with the loadout that does it best. Ties break on the
-        /// aircraft id and loadout index, so the same fleet always gives the same answer.
+        /// Picks the aircraft that can do the task at the lowest marginal cost: an airframe already in stock
+        /// (<see cref="AircraftOption.InStock"/>, free to use) before any purchase, the cheapest purchase otherwise.
+        /// Within a group the loadout that does the task best breaks the tie; then the aircraft id and loadout
+        /// index, so the same fleet always gives the same answer.
         /// </summary>
         public static AirChoice Choose(FlightTaskKind task, IList<AircraftOption> options)
         {
@@ -218,11 +229,19 @@ namespace NoCampaign.Commander
             return best;
         }
 
+        /// <summary>
+        /// Added to the cost score of an airframe already in stock. Bigger than the whole cost score range
+        /// (2000 / (Cost + 200) is at most 10, for a free airframe), so an in-stock airframe always beats a
+        /// purchase; among in-stock airframes the list price still orders them, cheapest airframe first.
+        /// </summary>
+        private const float InStockBonus = 20f;
+
         private static float Score(FlightTaskKind task, AircraftOption aircraft, AirLoadoutOption loadout)
         {
-            // Cheapest first (AI flights are paid for in airframes or funds); the strength of the loadout is only a
-            // small tie-breaker, so the cheapest aircraft that can do the job is sent.
+            // Marginal cost first: an airframe in stock is free to use, a purchase costs its list price (AI flights
+            // are paid for in airframes or funds); the strength of the loadout is only a small tie-breaker.
             float cheap = 2000f / (aircraft.Cost + 200f);
+            if (aircraft.InStock) cheap += InStockBonus;
             switch (task)
             {
                 case FlightTaskKind.Scout:

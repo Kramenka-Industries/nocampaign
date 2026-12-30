@@ -24,6 +24,43 @@ namespace NoCampaign.Tests
             CapAndDcaGoToAnAirToAirFighter();
             CapPrefersTheLongerReach();
             AFullFleetFitsEveryTask();
+            AnInStockAirframeBeatsBuyingAnything();
+            AmongInStockTheCheaperAirframeFlies();
+        }
+
+        private static void AnInStockAirframeBeatsBuyingAnything()
+        {
+            // A cheap airframe that has to be bought versus an expensive one already in stock: using stock is free,
+            // so the commander does not spend funds while an unreserved airframe can do the job.
+            var cheapToBuy = Aircraft("cricket", 25f, Loadout(0, scanner: 2));
+            var inStock = Aircraft("brawler", 90f, Loadout(0, scanner: 2));
+            inStock.InStock = true;
+
+            AirChoice choice = CommanderAirModel.Choose(FlightTaskKind.Scout, new List<AircraftOption> { cheapToBuy, inStock });
+            Program.Equal("brawler", choice.Aircraft.Id, "an in-stock airframe is flown instead of buying a cheaper one");
+
+            // Even a stronger loadout does not make a purchase worth it while stock can fly the task.
+            var strongToBuy = Aircraft("strike", 120f, Loadout(0, groundAttack: 12, groundPower: 12f));
+            var weakInStock = Aircraft("brawler2", 90f, Loadout(0, groundAttack: 2, groundPower: 2f));
+            weakInStock.InStock = true;
+            AirChoice strike = CommanderAirModel.Choose(FlightTaskKind.Strike, new List<AircraftOption> { strongToBuy, weakInStock });
+            Program.Equal("brawler2", strike.Aircraft.Id, "a weaker in-stock aircraft still beats a stronger purchase");
+
+            // With nothing in stock the cheapest purchase is still the one bought.
+            var cheaper = Aircraft("chicane", 60f, Loadout(0, groundAttack: 4, groundPower: 4f));
+            AirChoice bought = CommanderAirModel.Choose(FlightTaskKind.Strike, new List<AircraftOption> { strongToBuy, cheaper });
+            Program.Equal("chicane", bought.Aircraft.Id, "with nothing in stock the cheapest purchase is bought");
+        }
+
+        private static void AmongInStockTheCheaperAirframeFlies()
+        {
+            var expensive = Aircraft("ifrit", 160f, Loadout(0, scanner: 2));
+            expensive.InStock = true;
+            var cheap = Aircraft("cricket", 25f, Loadout(0, scanner: 2));
+            cheap.InStock = true;
+
+            AirChoice choice = CommanderAirModel.Choose(FlightTaskKind.Scout, new List<AircraftOption> { expensive, cheap });
+            Program.Equal("cricket", choice.Aircraft.Id, "among airframes in stock the cheaper one is flown");
         }
 
         private static void AFullFleetFitsEveryTask()

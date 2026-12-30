@@ -53,7 +53,9 @@ commander that picks a priority focus for each faction and tells the players wha
   anti-laser task: the cheapest aircraft that can do the job (a Cricket/Chicane/Brawler with Eyeball
   Mk.II recon missiles to scout, a ground-attack Brawler/Chicane for TBM launchers, a Revoker/Vortex/
   Ifrit with short and long range A2A for enemy airborne lasers), from the nearest airbase, and keeps
-  it on that task. See [docs/FLIGHT_TASKING.md](docs/FLIGHT_TASKING.md).
+  it on that task. It flies airframes it already holds above the player reserve first and only buys one
+  when it has to, and a task it cannot pay for falls through to the next. See
+  [docs/FLIGHT_TASKING.md](docs/FLIGHT_TASKING.md).
 - **The HQ's own spawns follow the plan.** The faction's AI aircraft are deployed from the plan's
   attack-line base first, and the airframe and loadout fit the current task (SEAD with anti-radar and a
   jammer, strike with ground-attack ordnance, air-to-air for CAP/DCA, recon for a scout).

@@ -118,7 +118,10 @@ namespace NoCampaign.Commander
         private static readonly Dictionary<Aircraft, CommanderFlight> byAircraft = new Dictionary<Aircraft, CommanderFlight>();
         private static readonly Dictionary<string, float> nextAllowed = new Dictionary<string, float>();
         private static readonly List<CatalogAircraft> catalog = new List<CatalogAircraft>();
-        private static readonly Dictionary<Loadout, AirLoadoutOption> loadoutCache = new Dictionary<Loadout, AirLoadoutOption>();
+        private static readonly List<AircraftOption> optionBuffer = new List<AircraftOption>();
+        private static readonly Dictionary<string, CatalogAircraft> byIdBuffer = new Dictionary<string, CatalogAircraft>();
+        private static readonly List<FlightTask> taskBuffer = new List<FlightTask>();
+        private static readonly Dictionary<FactionHQ, float> nextBlockedLog = new Dictionary<FactionHQ, float>();
         private static bool catalogTried;
         private static bool loggedError;
 
@@ -138,7 +141,10 @@ namespace NoCampaign.Commander
             pending.Clear();
             byAircraft.Clear();
             nextAllowed.Clear();
-            loadoutCache.Clear();
+            optionBuffer.Clear();
+            byIdBuffer.Clear();
+            taskBuffer.Clear();
+            nextBlockedLog.Clear();
         }
 
         /// <summary>The flight an aircraft is on, or false when the commander does not task it.</summary>
@@ -163,12 +169,16 @@ namespace NoCampaign.Commander
 
                 if (CountFor(hq) >= MaxFlightsPerFaction) return;
 
-                FlightTask task;
-                if (!PickTask(focus, out task)) return;
-                if (HasFlight(hq, task.Kind)) return;
-                if (nextAllowed.TryGetValue(Key(hq, task.Kind), out float allowed) && now < allowed) return;
-
-                Launch(hq, task, now);
+                // Try the tasks best first: a task the faction cannot fly now (nothing in stock and nothing it can
+                // afford, or no hangar for the aircraft) falls through to the next one instead of leaving the air empty.
+                PickTasks(focus, taskBuffer);
+                for (int i = 0; i < taskBuffer.Count; i++)
+                {
+                    FlightTask task = taskBuffer[i];
+                    if (HasFlight(hq, task.Kind)) continue;
+                    if (nextAllowed.TryGetValue(Key(hq, task.Kind), out float allowed) && now < allowed) continue;
+                    if (Launch(hq, task, now)) return;
+                }
             }
             catch (Exception exception)
             {
@@ -219,13 +229,15 @@ namespace NoCampaign.Commander
         // ---- tasks ----------------------------------------------------------------------------------------
 
         /// <summary>
-        /// The highest-scoring actionable task on the focus: SCOUT, TBM or ABL from the preparations, SEAD, strike,
-        /// CAP or DCA from the subtasks.
+        /// Every actionable task on the focus, highest score first: SCOUT, TBM or ABL from the preparations, SEAD,
+        /// strike, CAP or DCA from the subtasks. Ties keep the order they were gathered in (preparations first).
+        /// The caller walks the list so a task the faction cannot pay for falls through to the next one.
         /// </summary>
-        internal static bool PickTask(Focus focus, out FlightTask best)
+        internal static void PickTasks(Focus focus, List<FlightTask> into)
         {
-            best = default(FlightTask);
-            bool found = false;
+            if (into == null) return;
+            into.Clear();
+            if (focus == null) return;
 
             for (int i = 0; i < focus.Preparation.Count; i++)
             {
@@ -241,7 +253,7 @@ namespace NoCampaign.Commander
                     default: continue;
                 }
 
-                Consider(ref best, ref found, kind, prep.Position, prep.Radius, prep.UnitId, prep.Label, prep.Score);
+                AddTask(into, kind, prep.Position, prep.Radius, prep.UnitId, prep.Label, prep.Score);
             }
 
             for (int i = 0; i < focus.Subtasks.Count; i++)
@@ -262,44 +274,98 @@ namespace NoCampaign.Commander
                     default: continue;
                 }
 
-                Consider(ref best, ref found, kind, subtask.Position, radius, subtask.UnitId, subtask.Label, subtask.Score);
+                AddTask(into, kind, subtask.Position, radius, subtask.UnitId, subtask.Label, subtask.Score);
             }
-
-            return found;
         }
 
-        private static void Consider(ref FlightTask best, ref bool found, FlightTaskKind kind, MapPos position,
-            float radius, uint unitId, string place, float score)
+        private static void AddTask(List<FlightTask> list, FlightTaskKind kind, MapPos position, float radius,
+            uint unitId, string place, float score)
         {
-            if (found && score <= best.Score) return;
-            found = true;
-            best.Kind = kind;
-            best.Position = position;
-            best.Radius = radius;
-            best.UnitId = unitId;
-            best.Place = place ?? string.Empty;
-            best.Score = score;
+            var task = new FlightTask();
+            task.Kind = kind;
+            task.Position = position;
+            task.Radius = radius;
+            task.UnitId = unitId;
+            task.Place = place ?? string.Empty;
+            task.Score = score;
+
+            int at = list.Count;
+            while (at > 0 && list[at - 1].Score < score) at--;
+            list.Insert(at, task);
         }
 
         // ---- launching -------------------------------------------------------------------------------------
 
-        private static void Launch(FactionHQ hq, FlightTask task, float now)
+        /// <summary>
+        /// The airframes the faction keeps for its players (`reserveAirframes` plus the per-player extra the game
+        /// uses in DeployAIAircraft). The commander never flies these; it uses stock above it or buys a new one.
+        /// </summary>
+        internal static int Reserve(FactionHQ hq)
+        {
+            if (hq == null) return 0;
+            int players = 0;
+            try
+            {
+                players = hq.GetPlayers(false).Count;
+            }
+            catch (Exception)
+            {
+            }
+
+            return hq.reserveAirframes + players * hq.extraReservesPerPlayer;
+        }
+
+        private static int Supply(FactionHQ hq, AircraftDefinition definition)
+        {
+            try
+            {
+                return hq.GetUnitSupply(definition);
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
+
+        private static bool CanPay(FactionHQ hq, AircraftDefinition definition)
+        {
+            try
+            {
+                return hq.factionFunds >= definition.value;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// The aircraft the faction can launch for a task right now, into the shared buffer: airframes held above
+        /// the player reserve (free to use) and, unless <paramref name="inStockOnly"/>, types it can buy with
+        /// faction funds. Nothing it cannot get is listed, so the choice falls to what it can afford.
+        /// </summary>
+        private static void BuildOptions(FactionHQ hq, bool inStockOnly, List<AircraftOption> options,
+            Dictionary<string, CatalogAircraft> byId)
         {
             EnsureCatalog();
+            options.Clear();
+            byId.Clear();
+            int reserve = Reserve(hq);
 
-            var options = new List<AircraftOption>();
-            var byId = new Dictionary<string, CatalogAircraft>();
             for (int i = 0; i < catalog.Count; i++)
             {
                 CatalogAircraft entry = catalog[i];
                 if (entry.Definition == null || entry.Option == null) continue;
-                if (!CanObtain(hq, entry.Definition)) continue;
+
+                bool inStock = Supply(hq, entry.Definition) > reserve;
+                if (!inStock && (inStockOnly || !CanPay(hq, entry.Definition))) continue;
 
                 var option = new AircraftOption();
                 option.Id = entry.Option.Id;
                 option.Name = entry.Option.Name;
                 option.Cost = entry.Option.Cost;
                 option.RankRequired = entry.Option.RankRequired;
+                option.InStock = inStock;
                 for (int l = 0; l < entry.Loadouts.Count; l++)
                 {
                     LoadoutRef reference = entry.Loadouts[l];
@@ -312,39 +378,111 @@ namespace NoCampaign.Commander
                 options.Add(option);
                 byId[option.Id] = entry;
             }
+        }
+
+        /// <summary>Aircraft the faction holds above its player reserve that can fly a task, with the loadout.</summary>
+        internal sealed class InStockAircraft
+        {
+            public AircraftDefinition Definition;
+            public Loadout Loadout;
+            public float FuelRatio;
+        }
+
+        /// <summary>
+        /// The airframes the faction already holds (above the player reserve) that can fly a task, best first by the
+        /// commander's marginal-cost choice. Never a purchase: the game's own AI deployments never buy either.
+        /// </summary>
+        internal static void InStockFor(FactionHQ hq, FlightTaskKind kind, List<InStockAircraft> into)
+        {
+            if (into == null) return;
+            into.Clear();
+            if (hq == null) return;
+            try
+            {
+                BuildOptions(hq, true, optionBuffer, byIdBuffer);
+                while (optionBuffer.Count > 0)
+                {
+                    AirChoice choice = CommanderAirModel.Choose(kind, optionBuffer);
+                    if (choice == null) break;
+
+                    CatalogAircraft entry;
+                    if (byIdBuffer.TryGetValue(choice.Aircraft.Id, out entry) && entry != null)
+                    {
+                        LoadoutRef reference = FindLoadout(entry.Loadouts, choice.Loadout);
+                        if (reference != null && reference.Loadout != null)
+                        {
+                            var pick = new InStockAircraft();
+                            pick.Definition = entry.Definition;
+                            pick.Loadout = reference.Loadout;
+                            pick.FuelRatio = reference.FuelRatio;
+                            into.Add(pick);
+                        }
+                    }
+
+                    optionBuffer.Remove(choice.Aircraft);
+                }
+            }
+            catch (Exception exception)
+            {
+                LogOnce("Commander in-stock aircraft choice failed", exception);
+            }
+        }
+
+        private static bool Launch(FactionHQ hq, FlightTask task, float now)
+        {
+            BuildOptions(hq, false, optionBuffer, byIdBuffer);
+            if (optionBuffer.Count == 0)
+            {
+                NoteBlocked(hq, task.Kind, "nothing in stock above the reserve and nothing it can buy", now);
+                return false;
+            }
 
             Airbase airbase = null;
             AirChoice choice = null;
-            List<LoadoutRef> chosenLoadouts = null;
+            LoadoutRef loadoutRef = null;
             for (int attempt = 0; attempt < 5; attempt++)
             {
-                choice = CommanderAirModel.Choose(task.Kind, options);
+                choice = CommanderAirModel.Choose(task.Kind, optionBuffer);
                 if (choice == null) break;
 
-                CatalogAircraft entry = byId[choice.Aircraft.Id];
-                airbase = FindAirbase(hq, entry.Definition, task.Position);
-                if (airbase != null)
+                CatalogAircraft entry;
+                if (byIdBuffer.TryGetValue(choice.Aircraft.Id, out entry) && entry != null)
                 {
-                    chosenLoadouts = entry.Loadouts;
-                    break;
+                    airbase = FindAirbase(hq, entry.Definition, task.Position);
+                    if (airbase != null)
+                    {
+                        loadoutRef = FindLoadout(entry.Loadouts, choice.Loadout);
+                        if (loadoutRef != null) break;
+                    }
                 }
 
-                // No free hangar for this type: try the next-best aircraft.
-                options.Remove(choice.Aircraft);
+                // No free hangar (or no loadout) for this type: try the next-best aircraft.
+                optionBuffer.Remove(choice.Aircraft);
                 choice = null;
+                airbase = null;
+                loadoutRef = null;
             }
 
-            if (choice == null || airbase == null || chosenLoadouts == null) return;
+            if (choice == null || airbase == null || loadoutRef == null)
+            {
+                NoteBlocked(hq, task.Kind, "no aircraft and airbase for the task", now);
+                return false;
+            }
 
-            CatalogAircraft chosen = byId[choice.Aircraft.Id];
-            LoadoutRef loadoutRef = FindLoadout(chosenLoadouts, choice.Loadout);
-            if (loadoutRef == null) return;
+            CatalogAircraft chosen = byIdBuffer[choice.Aircraft.Id];
 
+            // An airframe in stock above the reserve is free to use; otherwise the commander buys one at list
+            // price, which leaves the reserve and the stock count untouched.
             bool purchased = false;
-            if (hq.GetUnitSupply(chosen.Definition) <= 0)
+            if (!choice.Aircraft.InStock)
             {
                 float cost = chosen.Definition.value;
-                if (hq.factionFunds < cost) return;
+                if (hq.factionFunds < cost)
+                {
+                    NoteBlocked(hq, task.Kind, "not enough funds", now);
+                    return false;
+                }
+
                 hq.AddFunds(-cost);
                 hq.ModifyUnitSupply(chosen.Definition, 1);
                 purchased = true;
@@ -370,13 +508,13 @@ namespace NoCampaign.Commander
             {
                 Debug.LogWarning("[NoCampaign] Commander flight spawn failed: " + exception.Message);
                 Rollback(hq, chosen.Definition, purchased);
-                return;
+                return false;
             }
 
             if (!result.Allowed)
             {
                 Rollback(hq, chosen.Definition, purchased);
-                return;
+                return false;
             }
 
             var flight = new CommanderFlight();
@@ -401,8 +539,10 @@ namespace NoCampaign.Commander
             pending.Add(spawnRecord);
 
             nextAllowed[Key(hq, task.Kind)] = now + LaunchCooldownSeconds;
-            Debug.Log("[NoCampaign] Commander launching " + task.Kind + " flight: " + flight.AircraftName + " from " +
-                flight.AirbaseName + " for " + task.Place + " (" + choice.Reason + ").");
+            Debug.Log("[NoCampaign] Commander launching " + task.Kind + " flight: " + flight.AircraftName +
+                (purchased ? " (bought)" : " (from stock)") + " from " + flight.AirbaseName + " for " + task.Place +
+                " (" + choice.Reason + ").");
+            return true;
         }
 
         private static void Rollback(FactionHQ hq, AircraftDefinition definition, bool purchased)
@@ -418,16 +558,15 @@ namespace NoCampaign.Commander
             }
         }
 
-        private static bool CanObtain(FactionHQ hq, AircraftDefinition definition)
+        /// <summary>Debug-only, at most once a minute per faction: why a task could not be flown.</summary>
+        private static void NoteBlocked(FactionHQ hq, FlightTaskKind kind, string why, float now)
         {
-            try
-            {
-                return hq.GetUnitSupply(definition) > 0 || hq.factionFunds >= definition.value;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            if (!CommanderService.DebugLogging || hq == null) return;
+            float allowed;
+            if (nextBlockedLog.TryGetValue(hq, out allowed) && now < allowed) return;
+            nextBlockedLog[hq] = now + 60f;
+            Debug.Log("[NoCampaign] Commander " + CommanderService.FactionName(hq) + " cannot fly " + kind + ": " +
+                why + " (funds " + hq.factionFunds.ToString("0") + ").");
         }
 
         private static Airbase FindAirbase(FactionHQ hq, AircraftDefinition definition, MapPos near)
@@ -777,20 +916,6 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>Counts what a loadout carries by role, from the weapon mounts' own data.</summary>
-        /// <summary>
-        /// What a loadout carries, cached per loadout object: the spawn weighting asks for this for every airframe on
-        /// every 5 s tick, and walking the mounts each time would allocate for nothing.
-        /// </summary>
-        internal static AirLoadoutOption DescribeCached(Loadout loadout)
-        {
-            if (loadout == null) return null;
-            AirLoadoutOption cached;
-            if (loadoutCache.TryGetValue(loadout, out cached)) return cached;
-            cached = Describe(loadout, 0, string.Empty);
-            loadoutCache[loadout] = cached;
-            return cached;
-        }
-
         internal static AirLoadoutOption Describe(Loadout loadout, int index, string name)
         {
             var option = new AirLoadoutOption();

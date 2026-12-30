@@ -42,7 +42,10 @@ The model is pure (game-free, unit-tested). The glue builds one `AircraftOption`
 scanner rounds, ground-attack rounds (anti-surface), short-range A2A (not over-the-horizon) and long-range
 A2A (over-the-horizon or ≥ 15 km).
 
-Rules — **cheapest aircraft that can do the job**, loadout strength only breaks ties:
+Rules — **lowest marginal cost first**: an airframe the faction already holds above its player reserve is
+free to use (`AircraftOption.InStock`) and always beats a purchase; otherwise the cheapest fitting airframe is
+bought. Within one group the loadout strength breaks the tie, then the aircraft id (see
+[DECISIONS.md](DECISIONS.md) D-036):
 
 | Task | Fit | Examples from the stock fleet |
 | --- | --- | --- |
@@ -54,24 +57,40 @@ Rules — **cheapest aircraft that can do the job**, loadout strength only break
 | Cap / Dca | a loadout with any air-to-air missile (CAP prefers longer reach) | FS-12 Revoker, FS-20 Vortex, KR-67 Ifrit |
 
 The choice is made from whatever aircraft the mission really has (stock and modded), never from hard-coded
-names; `Loadout.AllowedByHQ` filters out restricted weapons and the loadout is skipped when the faction
-cannot get the airframe (reserve supply or funds).
+names; `Loadout.AllowedByHQ` filters out restricted weapons and a type the faction cannot get (no stock above
+its reserve and not enough funds) is not offered at all.
+
+## Stock and the player reserve
+
+The commander never flies the airframes a faction keeps for its players:
+`reserve = reserveAirframes + ownPlayers × extraReservesPerPlayer` (the same arithmetic the game's
+`DeployAIAircraft` uses). Stock above that reserve is used for free; a type with no stock above the reserve
+is **bought** from `factionFunds` at its list price (`UnitDefinition.value`), which adds one airframe and
+lets the spawn take it, so the reserve and the stock count stay as they were. With not enough funds the type
+is not offered, and the launch falls through to the next task.
 
 ## Launching (`CommanderAirService`)
 
 Per faction and 5 s evaluation, when a focus exists:
 
 1. Prune finished/lost flights, expire stale pending spawns, fire the scouts' recon missiles.
-2. Pick the highest-scoring task on the focus among Scout, TBM, ABL, SEAD, Strike, CAP and DCA.
-3. Skip when a flight of that kind is already up, when the launch cooldown (90 s per kind) has not passed,
-   or when the faction already has 3 flights in the air.
-4. Choose aircraft + loadout (`CommanderAirModel.Choose`); choose the launch-capable airbase nearest the
-   task; if no hangar can take that type, try the next-best aircraft.
-5. Take an airframe from reserve (or buy one from faction funds), spawn it at that airbase with the loadout
-   and fuel (`Airbase.TrySpawnAircraft`).
+2. List every actionable task on the focus (Scout, TBM, ABL, SEAD, Strike, CAP, DCA), highest score first
+   (`CommanderAirService.PickTasks`).
+3. Walk that list: skip a kind that is already in the air or still cooling down (90 s per kind), and stop when
+   the faction has 3 flights in the air. A task the faction cannot fly right now — no aircraft in stock
+   above the reserve and none it can afford, or no hangar for the type — **falls through to the next task**
+   instead of leaving the air empty.
+4. Choose aircraft + loadout (`CommanderAirModel.Choose`, in stock first, then the cheapest purchase);
+   choose the launch-capable airbase nearest the task; if no hangar can take that type, try the next-best
+   aircraft.
+5. Use the airframe from stock above the reserve, or buy one from faction funds, and spawn it at that airbase
+   with the loadout and fuel (`Airbase.TrySpawnAircraft`).
 6. When the aircraft registers (`FactionHQ.RegisterFactionUnit`), adopt it and give it the task; the log and
    the faction chat say what was launched:
    `COMMAND (<faction>): scout flight CI-22 Cricket from Feldspar to Aa12`.
+
+With `Debug logging` on, a task that cannot be flown logs why (at most once a minute per faction):
+`cannot fly HuntAbl: nothing in stock above the reserve and nothing it can buy (funds 0)`.
 
 A flight works for up to 15 minutes (`MaxFlightSeconds`), then is told to head home; a scout goes home as
 soon as its recon missiles are gone.
@@ -100,10 +119,12 @@ those follow the commander (`CommanderSpawnPatch`, hook `Commander → Spawn wei
   the **anchor base** ×1.3 (0 priority gets a floor of 1 so they still lead), and the list is re-sorted, so the
   HQ's deployments go from the plan's base first.
 - **`FactionHQ.DeployAIAircraft` (prefix)**: when there is a free AI slot and an actionable task on the focus,
-  the commander deploys **one** aircraft that fits that task itself — the cheapest airframe in stock (above the
-  game's reserve threshold) with a standard loadout that fits (never a cargo loadout; `AllowedByHQ`
-  respected; the default loadout if no standard one fits) at the first base in the plan order that can take
-  it. If that cannot be done the tick is handed back to the game's own random pick unchanged.
+  the commander deploys **one** aircraft itself, chosen by the same marginal-cost rule as its own flights: the
+  cheapest in-stock airframe above the player reserve (with a standard loadout that fits and `AllowedByHQ`
+  respected) for the best task that has one in stock, at the first base in the plan order that can take it. It
+  never buys: spawn weighting only spends airframes the faction already holds, and tasks are tried best first
+  so one with no fitting airframe in stock falls through to the next. If no task can be flown the tick is
+  handed back to the game's own random pick unchanged.
 
 Any error, a missing method, no focus or no plan leaves the game exactly as it was; with `Spawn weighting`
 off nothing is touched.

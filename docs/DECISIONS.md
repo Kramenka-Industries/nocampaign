@@ -897,3 +897,71 @@ objective could also pick our own airbase as its point because D-012 chose the p
 
 **Consequences.** Own airbases no longer appear as focus/plan targets or scout prep, and the attack tasks
 (OCA/STRIKE) only ever point at enemy (or neutral for `SEIZE`) territory. A neutral base still gets `SEIZE`.
+
+---
+
+## D-036 The commander pays marginal cost, keeps the player reserve, and falls through to an affordable task
+
+**Date:** 2026-12-28
+
+**Context.** The commander exhausted a faction's funds early in a mission: `CommanderAirService.Launch` bought an
+airframe whenever `GetUnitSupply(definition) <= 0`, `CanObtain` was only "supply or funds", and
+`CommanderAirModel.Choose` ranked by list price alone, so it would **buy** the cheapest fitting type even when a
+more expensive one sat free in stock. It also flew stock down to zero, taking the airframes the game keeps for
+players (`reserveAirframes + players × extraReservesPerPlayer`), and when the top task could not be flown it
+silently did nothing. `CommanderSpawnPatch` made it worse on the other side: for `DeployAIAircraft` it walked
+`Encyclopedia.i.aircraft` in fleet order and spawned the **first** in-stock airframe with a fitting loadout, so a
+premium airframe the mission supplied was thrown into the air for the first task of the match.
+
+**Decision.**
+- `AircraftOption.InStock`: true when the faction holds an airframe **above its player reserve** (the same
+  arithmetic the game's `DeployAIAircraft` uses). `CommanderAirModel.Score` adds `InStockBonus = 20` to the cost
+  term for it — more than the whole cost range (`2000 / (Cost + 200) ≤ 10`) — so any in-stock airframe beats any
+  purchase, and among in-stock airframes the list price still orders them (cheaper airframe first) before the
+  loadout tie-break.
+- `CommanderAirService.BuildOptions` lists only what the faction can get: in stock above the reserve (`InStock`,
+  free) or affordable with `factionFunds` (a purchase at `definition.value`). An airframe with stock at or below
+  the reserve is not used from stock; it can only be bought, which adds one and lets the spawn take it, so the
+  reserve and the stock count stay unchanged. `Rollback` still refunds a failed purchase.
+- `PickTask` became `PickTasks` (every actionable task, highest score first, ties in gathering order). The server
+  tick walks it, skipping kinds already flying or cooling down, and launches the first one that succeeds: a task
+  nothing in stock or affordable can fly falls through to the next. `Launch` returns whether it spawned.
+- `CommanderSpawnPatch.DeployAIAircraft` now uses the same choice over in-stock airframes only
+  (`CommanderAirService.InStockFor`: the `CommanderAirModel.Choose` order, cheapest fitting airframe first) and
+  tries the tasks best first, one try per kind. It still never buys and never touches the reserve.
+- The launch log says `(from stock)` or `(bought)`; with `Debug logging` on, a task that cannot be flown logs why
+  at most once a minute per faction (`NoteBlocked`).
+
+**Consequences.** An in-stock airframe is always flown before any purchase, and the cheapest one that fits the
+task is the one sent; player reserves are never consumed; a premium airframe the mission supplied is no longer
+auto-deployed for the first task. `CommanderAirService.DescribeCached` lost its only caller and was removed;
+`CommanderSpawnPatch`'s own loadout picker (`PickLoadout`/`FitScore`/`HasCargo`/`SafeAllowed`) is gone with it,
+so the commander's catalogue (`StandardLoadouts`, `AllowedByHQ`) is the single place a loadout is chosen.
+Not in this slice: the spendable-budget limit itself (see D-037) — funds are still only limited by what the
+faction has.
+
+---
+
+## D-037 Budget direction for the next slice: a spending limit on the shared funds
+
+**Date:** 2026-12-28
+
+**Context.** D-036 stops the commander buying when stock can do the job, but a faction with empty stock and full
+funds can still spend the treasury on premium airframes at the start of a mission. The intended fix is a
+"spendable budget per plan" ceiling, scaled by mission time and escalation.
+
+**Decision (recorded now, not implemented yet).**
+- The budget is **only a ceiling on spending**: it never stops the commander flying airframes already in stock
+  above the player reserve (the D-036 rule stands).
+- It grows with **mission time and the mission-wide escalation progress** (`EscalationInput.ProgressToStrategic`,
+  which is `currentEscalation / strategicThreshold`) — mission-wide rather than per faction, to keep one clock and
+  one curve.
+- AI spending **stays in `factionFunds`** (no separate ledger), with a **periodic influx of cash** to buffer a
+  bankrupt faction, so an AI that spent everything still recovers over time.
+- When the mission's `startingBalance` is missing or not positive the commander simply has no budget base; the
+  periodic influx makes up for it. No special case, no purchase.
+
+**Consequences (when built).** The allowance must not reset on a new plan (a plan is replaced at once when its
+target is reached), so it is a monotonic ledger with a per-plan cap; the curve is documented with its config
+keys; the periodic influx is a change to the shared economy and is to be recorded in its own decision with the
+mission-load path (`SaveGameManager`) checked so a loaded savegame does not double it.

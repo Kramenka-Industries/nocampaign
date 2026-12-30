@@ -9,10 +9,11 @@ using UnityEngine;
 // Makes the faction's own AI aircraft deployments follow the commander's plan:
 //   SortAirbases      - the plan's attack-line base leads the base order, the anchor base follows; the rest keep
 //                       the game's own closeness order.
-//   DeployAIAircraft  - try one task-fitting aircraft first (the same role counts CommanderAirModel uses), and
-//                       only when that cannot be done hand the tick back to the game's random pick.
+//   DeployAIAircraft  - deploy the cheapest in-stock aircraft that fits the best task the faction can actually
+//                       fly (CommanderAirModel marginal-cost choice, player reserve respected, never a purchase),
+//                       and only when no task can be flown hand the tick back to the game's random pick.
 // Both hooks are guarded: any error, or no plan, or a spawn we cannot safely make, leaves the game exactly as it
-// was. See docs/FLIGHT_TASKING.md and DECISIONS.md D-030.
+// was. See docs/FLIGHT_TASKING.md and DECISIONS.md D-030, D-036.
 namespace NoCampaign.Commander
 {
     internal static class CommanderSpawnPatch
@@ -23,6 +24,8 @@ namespace NoCampaign.Commander
         private static readonly FieldInfo ActiveAiAircraftField =
             typeof(FactionHQ).GetField("activeAIAircraft", BindingFlags.Instance | BindingFlags.NonPublic);
 
+        private static readonly List<CommanderAirService.FlightTask> taskBuffer = new List<CommanderAirService.FlightTask>();
+        private static readonly List<CommanderAirService.InStockAircraft> choiceBuffer = new List<CommanderAirService.InStockAircraft>();
         private static bool _loggedError;
         private static bool _reportedMissing;
 
@@ -117,9 +120,10 @@ namespace NoCampaign.Commander
         }
 
         /// <summary>
-        /// Tries to deploy one aircraft that fits the commander's top task (its loadout picked from the aircraft's
-        /// standard loadouts, falling back to its default player loadout). Returns false when it spawned one, so the
-        /// game's random pick is skipped this tick; true leaves the game to deploy as usual.
+        /// Tries to deploy one in-stock aircraft for the best task the faction can actually fly: the cheapest
+        /// airframe above the player reserve whose standard loadout fits. Tasks are tried best first, so one with
+        /// no fitting airframe in stock falls through to the next. Returns false when it spawned one, so the game's
+        /// random pick is skipped this tick; true leaves the game to deploy as usual.
         /// </summary>
         private static bool DeployAiAircraftPrefix(FactionHQ __instance)
         {
@@ -134,14 +138,16 @@ namespace NoCampaign.Commander
                 Focus focus = CommanderService.FocusFor(__instance);
                 if (focus == null) return true;
 
-                CommanderAirService.FlightTask task;
-                if (!CommanderAirService.PickTask(focus, out task)) return true;
-
-                if (TrySpawnForTask(__instance, task.Kind))
+                CommanderAirService.PickTasks(focus, taskBuffer);
+                for (int i = 0; i < taskBuffer.Count; i++)
                 {
+                    FlightTaskKind kind = taskBuffer[i].Kind;
+                    if (AlreadyTried(i, kind)) continue;
+                    if (!TrySpawnForTask(__instance, kind)) continue;
+
                     if (CommanderService.DebugLogging)
                     {
-                        Debug.Log("[NoCampaign] Spawn weighting: " + __instance.faction.factionName + " deployed an aircraft for " + task.Kind + ".");
+                        Debug.Log("[NoCampaign] Spawn weighting: " + __instance.faction.factionName + " deployed an aircraft for " + kind + ".");
                     }
 
                     return false;
@@ -154,6 +160,17 @@ namespace NoCampaign.Commander
                 LogOnce("Commander spawn weighting failed", exception);
                 return true;
             }
+        }
+
+        /// <summary>True when an earlier, higher-scoring task is the same kind: one try per kind per tick.</summary>
+        private static bool AlreadyTried(int index, FlightTaskKind kind)
+        {
+            for (int i = 0; i < index; i++)
+            {
+                if (taskBuffer[i].Kind == kind) return true;
+            }
+
+            return false;
         }
 
         /// <summary>The game's own AI aircraft limit, with the same arithmetic the game uses.</summary>
@@ -176,132 +193,44 @@ namespace NoCampaign.Commander
 
         private static bool TrySpawnForTask(FactionHQ hq, FlightTaskKind kind)
         {
-            List<AircraftDefinition> fleet = Encyclopedia.i != null ? Encyclopedia.i.aircraft : null;
-            if (fleet == null) return false;
-
             var airbases = AirbasesSortedField != null
                 ? AirbasesSortedField.GetValue(hq) as List<(Airbase airbase, float priority)>
                 : null;
             if (airbases == null || airbases.Count == 0) return false;
 
-            int reserve = hq.reserveAirframes + hq.GetPlayers(false).Count * hq.extraReservesPerPlayer;
-
-            for (int a = 0; a < fleet.Count; a++)
+            CommanderAirService.InStockFor(hq, kind, choiceBuffer);
+            for (int c = 0; c < choiceBuffer.Count; c++)
             {
-                AircraftDefinition definition = fleet[a];
-                if (definition == null || definition.aircraftParameters == null || definition.unitPrefab == null) continue;
-                if (!hq.AircraftSupply.TryGetValue(definition, out FactionHQ.RuntimeSupply supply) || supply.Count <= reserve) continue;
-
-                Aircraft prefab = definition.unitPrefab.GetComponent<Aircraft>();
-                if (prefab == null || prefab.weaponManager == null) continue;
-
-                StandardLoadout standard = PickLoadout(definition, prefab.weaponManager, hq, kind);
-                if (standard == null) continue;
+                CommanderAirService.InStockAircraft pick = choiceBuffer[c];
+                if (pick == null || pick.Definition == null || pick.Loadout == null) continue;
+                if (pick.Definition.aircraftParameters == null) continue;
 
                 for (int b = 0; b < airbases.Count; b++)
                 {
                     Airbase airbase = airbases[b].airbase;
-                    if (airbase == null || airbase.SavedAirbase == null || !airbase.CanSpawnAircraft(definition)) continue;
+                    if (airbase == null || airbase.SavedAirbase == null) continue;
+                    if (!airbase.CanSpawnAircraft(pick.Definition)) continue;
 
                     int livery;
                     try
                     {
-                        livery = definition.aircraftParameters.GetRandomLiveryForFaction(hq.faction);
+                        livery = pick.Definition.aircraftParameters.GetRandomLiveryForFaction(hq.faction);
                     }
                     catch (Exception)
                     {
                         return false;
                     }
 
-                    float fuel = standard.FuelRatio > 0f ? Mathf.Clamp01(standard.FuelRatio) : definition.aircraftParameters.DefaultFuelLevel;
-                    Airbase.TrySpawnResult result = airbase.TrySpawnAircraft(null, definition, new LiveryKey(livery), standard.loadout, null, fuel);
+                    float fuel = pick.FuelRatio > 0f
+                        ? Mathf.Clamp01(pick.FuelRatio)
+                        : pick.Definition.aircraftParameters.DefaultFuelLevel;
+                    Airbase.TrySpawnResult result = airbase.TrySpawnAircraft(null, pick.Definition,
+                        new LiveryKey(livery), pick.Loadout, null, fuel);
                     if (result.Allowed) return true;
                 }
             }
 
             return false;
-        }
-
-        /// <summary>
-        /// The aircraft's standard loadout that best fits the task (never a cargo loadout, since the game's own cargo
-        /// mission availability check is its own business); the default player loadout when nothing standard fits.
-        /// </summary>
-        private static StandardLoadout PickLoadout(AircraftDefinition definition, WeaponManager manager, FactionHQ hq, FlightTaskKind kind)
-        {
-            StandardLoadout[] standards = definition.aircraftParameters.StandardLoadouts;
-            StandardLoadout best = null;
-            float bestScore = 0f;
-            if (standards != null)
-            {
-                for (int i = 0; i < standards.Length; i++)
-                {
-                    StandardLoadout standard = standards[i];
-                    if (standard == null || standard.disabled || standard.loadout == null) continue;
-                    if (HasCargo(standard.loadout)) continue;
-                    if (!SafeAllowed(standard, manager, hq)) continue;
-
-                    AirLoadoutOption option = CommanderAirService.DescribeCached(standard.loadout);
-                    if (!CommanderAirModel.Fits(kind, option)) continue;
-
-                    float score = FitScore(kind, option);
-                    if (best == null || score > bestScore)
-                    {
-                        best = standard;
-                        bestScore = score;
-                    }
-                }
-            }
-
-            if (best != null) return best;
-
-            // A stock aircraft whose standard loadouts do not fit (the commander's own flight probably used the
-            // one fitting loadout already): use the default player loadout if it fits at all.
-            Loadout fallback = definition.aircraftParameters.DefaultPlayerLoadout;
-            if (fallback == null || HasCargo(fallback)) return null;
-            AirLoadoutOption fallbackOption = CommanderAirService.DescribeCached(fallback);
-            if (!CommanderAirModel.Fits(kind, fallbackOption)) return null;
-            var fallbackStandard = new StandardLoadout();
-            fallbackStandard.loadout = fallback;
-            fallbackStandard.FuelRatio = definition.aircraftParameters.DefaultFuelLevel;
-            return fallbackStandard;
-        }
-
-        private static float FitScore(FlightTaskKind kind, AirLoadoutOption option)
-        {
-            switch (kind)
-            {
-                case FlightTaskKind.Scout: return option.ScannerCount;
-                case FlightTaskKind.HuntTbm:
-                case FlightTaskKind.Strike: return option.GroundAttackPower;
-                case FlightTaskKind.HuntAbl:
-                case FlightTaskKind.Cap:
-                case FlightTaskKind.Dca: return option.A2APower + option.LongA2ACount * 0.5f;
-                case FlightTaskKind.Sead: return option.AntiRadarPower + option.JammerPower;
-                default: return 0f;
-            }
-        }
-
-        private static bool HasCargo(Loadout loadout)
-        {
-            var mounts = loadout.mounts;
-            for (int i = 0; i < mounts.Count; i++)
-            {
-                if (mounts[i].MountType == MountType.Cargo) return true;
-            }
-
-            return false;
-        }
-
-        private static bool SafeAllowed(StandardLoadout standard, WeaponManager manager, FactionHQ hq)
-        {
-            try
-            {
-                return standard.AllowedByHQ(manager, hq);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
         }
 
         private static void LogOnce(string what, Exception exception)
